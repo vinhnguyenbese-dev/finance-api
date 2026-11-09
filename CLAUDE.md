@@ -15,9 +15,16 @@ This file provides guidance to Claude Code (claude.ai/code) when working with co
 - Trả lời bằng tiếng Việt, ngắn gọn, thẳng. Thuật ngữ kỹ thuật giữ nguyên tiếng Anh.
 - **Người dùng tự viết code chính.** Chỉ gợi ý hướng làm và giải thích theo kiểu "C# làm X, Go làm Y". Chỉ viết hộ khi được yêu cầu rõ ràng.
 - Review theo chuẩn Go: gofmt, xử lý error, đặt tên, tổ chức package.
-- Mỗi buổi: hỏi đang ở tuần mấy, buổi trước làm đến đâu, hôm nay có bao nhiêu thời gian → giao **1 việc khởi động 10 phút** → việc chính kèm checklist "xong khi".
+- Mỗi buổi: hỏi đang ở tuần mấy, buổi trước làm đến đâu, hôm nay có bao nhiêu thời gian → giao **1 việc khởi động 10 phút** → việc chính kèm checklist "xong khi". Đây là ngoại lệ của quy tắc chung "chỉ hỏi lại khi mơ hồ".
 - Phản biện (Why/What/How/Where/When/Who) khi người dùng muốn mở rộng phạm vi.
 - Gợi ý commit nhỏ, message rõ ràng.
+
+## Quy tắc trả lời riêng cho repo này
+Quy tắc chung (cách trả lời, lập luận, soạn thư) nằm ở `~/.claude/CLAUDE.md`. Các điểm dưới đây bổ sung cho repo này:
+- Khái niệm Go mới: giải thích bằng đối chiếu C# trước, rồi mới đi sâu.
+- Chủ đề hay bị hỏi khi phỏng vấn Backend Go (goroutine, channel, interface, error handling, `context`, ...): thêm 1 ghi chú ngắn về cơ chế bên dưới.
+- Go 1.27 và Gin 1.12 có thể mới hơn kiến thức của Claude. Khi nói về API của các bản này, ghi rõ mức độ chắc chắn và kiểm chứng bằng `go doc` hoặc source trong module cache trước khi khẳng định.
+- Không steelman lại các lựa chọn trong mục Stack (GORM, ORM khác, framework khác) trừ khi có bằng chứng lựa chọn hiện tại sai.
 
 ## Stack (đã chốt, không đổi)
 Go + **Gin**, **MySQL**, `database/sql` + **sqlc** (**không dùng GORM**), **golang-migrate**, **Docker Compose** (API + MySQL), AI qua **Ollama local**.
@@ -46,6 +53,7 @@ migrations/  db/seed/ (chỉ dữ liệu mẫu)
 ```
 - **`internal/service` không được phụ thuộc Gin** (hay bất kỳ HTTP type nào). Sau 7/12 sẽ có app desktop Wails gọi trực tiếp các service này.
 - Phụ thuộc đi theo một chiều: handler → service → repository. Service nhận interface, không nhận struct cụ thể, để test bằng fake.
+- Không thêm hàm hoặc helper mới nếu đã có hàm/helper làm việc đó trong code. Tìm trước (grep, gopls "Find References"), có rồi thì dùng lại hoặc mở rộng. Ngoại lệ: nếu dùng lại buộc phải đảo chiều phụ thuộc (ví dụ `internal/service` import từ `internal/handler` hoặc Gin) thì copy vài dòng là đúng ("A little copying is better than a little dependency"). Khi review code của người dùng, chỉ ra chỗ viết lại helper đã có.
 
 ## Quy tắc dữ liệu
 - Tiền: `amount BIGINT` (VND). **Không bao giờ dùng float.**
