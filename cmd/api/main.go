@@ -1,12 +1,17 @@
 package main
 
 import (
+	"context"
+	"database/sql"
 	"errors"
 	"io/fs"
 	"log"
+	"time"
 
+	_ "github.com/go-sql-driver/mysql" // registers the "mysql" driver for database/sql
 	"github.com/joho/godotenv"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/config"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/handler"
 )
 
 func main() {
@@ -20,9 +25,38 @@ func main() {
 		log.Fatalf("load config: %v", err)
 	}
 
-	r := newRouter()
+	db, err := openDB(cfg.DSN)
+	if err != nil {
+		log.Fatalf("open db: %v", err)
+	}
+	defer db.Close()
+
+	r := newRouter(handler.NewHealthHandler(db))
 
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatalf("server stopped: %v", err)
 	}
+}
+
+// openDB creates the connection pool and checks the database once.
+// An unreachable database is only logged: the API still starts and /health reports 503.
+func openDB(dsn string) (*sql.DB, error) {
+	// sql.Open only validates the DSN; it does not connect yet.
+	db, err := sql.Open("mysql", dsn)
+	if err != nil {
+		return nil, err
+	}
+
+	db.SetMaxOpenConns(10)
+	db.SetMaxIdleConns(10)
+	db.SetConnMaxLifetime(3 * time.Minute)
+
+	ctx, cancel := context.WithTimeout(context.Background(), 3*time.Second)
+	defer cancel()
+
+	if err := db.PingContext(ctx); err != nil {
+		log.Printf("warning: database not reachable at startup: %v", err)
+	}
+
+	return db, nil
 }

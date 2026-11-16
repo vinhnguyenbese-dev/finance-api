@@ -6,10 +6,10 @@ import (
 )
 
 // newRouter registers every route of the API in one place.
-func newRouter() *gin.Engine {
+func newRouter(health *handler.HealthHandler) *gin.Engine {
 	r := gin.Default()
 
-	r.GET("/health", handler.Health)
+	r.GET("/health", health.Health)
 
 	return r
 }
