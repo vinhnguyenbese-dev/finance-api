@@ -1,0 +1,16 @@
+# Keep secrets, git history and local junk out of the build context.
+.env
+.env.*
+!.env.example
+.git
+.github
+.archify
+.claude
+.vscode
+.idea
+*.exe
+*.test
+*.out
+coverage.*
+*.csv
+*.xlsx
