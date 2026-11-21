@@ -3,6 +3,7 @@ package config
 import (
 	"strings"
 	"testing"
+	"time"
 )
 
 func TestLoad(t *testing.T) {
@@ -39,6 +40,33 @@ func TestLoad(t *testing.T) {
 			}
 			if cfg.DSN != tt.dsn {
 				t.Errorf("DSN = %q, want %q", cfg.DSN, tt.dsn)
+			}
+		})
+	}
+}
+
+func TestLoadSummaryInterval(t *testing.T) {
+	tests := []struct {
+		env     string
+		want    time.Duration
+		wantErr bool
+	}{
+		{env: "", want: defaultSummaryInterval},
+		{env: "10s", want: 10 * time.Second},
+		{env: "soon", wantErr: true},
+		{env: "-1m", wantErr: true},
+	}
+	for _, tt := range tests {
+		t.Run(tt.env, func(t *testing.T) {
+			t.Setenv("DB_DSN", "u:p@tcp(localhost:3306)/db")
+			t.Setenv("SUMMARY_INTERVAL", tt.env)
+
+			cfg, err := Load()
+			if (err != nil) != tt.wantErr {
+				t.Fatalf("err = %v, wantErr %v", err, tt.wantErr)
+			}
+			if !tt.wantErr && cfg.SummaryInterval != tt.want {
+				t.Errorf("SummaryInterval = %v, want %v", cfg.SummaryInterval, tt.want)
 			}
 		})
 	}

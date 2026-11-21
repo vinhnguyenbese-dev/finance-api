@@ -68,6 +68,17 @@ type CategoryRule struct {
 	CreatedAt    time.Time
 }
 
+type MonthlySummary struct {
+	ID          int64
+	Month       time.Time
+	CategoryID  sql.NullInt64
+	CategoryKey sql.NullInt64
+	Income      int64
+	Expense     int64
+	TxCount     int32
+	UpdatedAt   time.Time
+}
+
 type Transaction struct {
 	ID            int64
 	OccurredAt    time.Time

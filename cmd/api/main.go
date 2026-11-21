@@ -6,6 +6,9 @@ import (
 	"errors"
 	"io/fs"
 	"log"
+	"os"
+	"os/signal"
+	"syscall"
 	"time"
 
 	_ "github.com/go-sql-driver/mysql" // registers the "mysql" driver for database/sql
@@ -13,6 +16,7 @@ import (
 	"github.com/vinhnguyenbese-dev/finance-api/internal/categorizer"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/config"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/handler"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/job"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/repository"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/service"
 )
@@ -34,12 +38,19 @@ func main() {
 	}
 	defer db.Close()
 
+	// ctx is cancelled on Ctrl+C / SIGTERM; background jobs stop with it.
+	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
+	defer stop()
+
 	// Wiring: repository -> service -> handler -> router.
 	queries := repository.New(db)
 	txService := service.NewTransactionService(queries, inTx(db), categorizer.Chain{
 		categorizer.NewRuleCategorizer(queries), // learned from the user's corrections: wins over defaults
 		categorizer.NewKeywordCategorizer(categorizer.DefaultKeywords),
 	})
+
+	summaryJob := job.NewMonthlySummaryJob(service.NewSummaryService(summaryTx(db)), cfg.SummaryInterval)
+	go summaryJob.Run(ctx)
 
 	r := newRouter(
 		handler.NewHealthHandler(db),
@@ -80,6 +91,13 @@ func openDB(dsn string) (*sql.DB, error) {
 // only main knows both the concrete repository and the service.
 func inTx(db *sql.DB) service.TxFunc {
 	return func(ctx context.Context, fn func(service.TransactionRepo) error) error {
+		return repository.InTx(ctx, db, func(q *repository.Queries) error { return fn(q) })
+	}
+}
+
+// summaryTx adapts repository.InTx to service.SummaryTxFunc.
+func summaryTx(db *sql.DB) service.SummaryTxFunc {
+	return func(ctx context.Context, fn func(service.SummaryRepo) error) error {
 		return repository.InTx(ctx, db, func(q *repository.Queries) error { return fn(q) })
 	}
 }
