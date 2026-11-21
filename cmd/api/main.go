@@ -44,10 +44,7 @@ func main() {
 
 	// Wiring: repository -> service -> handler -> router.
 	queries := repository.New(db)
-	txService := service.NewTransactionService(queries, inTx(db), categorizer.Chain{
-		categorizer.NewRuleCategorizer(queries), // learned from the user's corrections: wins over defaults
-		categorizer.NewKeywordCategorizer(categorizer.DefaultKeywords),
-	})
+	txService := service.NewTransactionService(queries, inTx(db), newCategorizer(cfg, queries))
 
 	summaryJob := job.NewMonthlySummaryJob(service.NewSummaryService(summaryTx(db)), cfg.SummaryInterval)
 	go summaryJob.Run(ctx)
@@ -100,4 +97,22 @@ func summaryTx(db *sql.DB) service.SummaryTxFunc {
 	return func(ctx context.Context, fn func(service.SummaryRepo) error) error {
 		return repository.InTx(ctx, db, func(q *repository.Queries) error { return fn(q) })
 	}
+}
+
+// newCategorizer builds the chain, cheapest first: learned rules (they win
+// over default keywords), keywords, then the AI when OLLAMA_URL is set.
+func newCategorizer(cfg config.Config, queries *repository.Queries) categorizer.Categorizer {
+	chain := categorizer.Chain{
+		categorizer.NewRuleCategorizer(queries),
+		categorizer.NewKeywordCategorizer(categorizer.DefaultKeywords),
+	}
+	if cfg.OllamaURL != "" {
+		chain = append(chain, categorizer.NewOllamaCategorizer(categorizer.OllamaConfig{
+			BaseURL:       cfg.OllamaURL,
+			Model:         cfg.OllamaModel,
+			Timeout:       cfg.OllamaTimeout,
+			MinConfidence: cfg.AIMinConfidence,
+		}, categorizer.DefaultOptions))
+	}
+	return chain
 }

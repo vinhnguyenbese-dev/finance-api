@@ -13,9 +13,9 @@ import (
 
 const createTransaction = `-- name: CreateTransaction :execresult
 INSERT INTO transactions (
-    occurred_at, amount, description, counterparty, category_id, source, external_ref
+    occurred_at, amount, description, counterparty, category_id, ai_confidence, source, external_ref
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
@@ -25,6 +25,7 @@ type CreateTransactionParams struct {
 	Description  string
 	Counterparty sql.NullString
 	CategoryID   sql.NullInt64
+	AiConfidence sql.NullInt16
 	Source       TransactionsSource
 	ExternalRef  sql.NullString
 }
@@ -38,6 +39,7 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 		arg.Description,
 		arg.Counterparty,
 		arg.CategoryID,
+		arg.AiConfidence,
 		arg.Source,
 		arg.ExternalRef,
 	)
@@ -45,12 +47,13 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 
 const getTransaction = `-- name: GetTransaction :one
 SELECT id, occurred_at, amount, description, counterparty, category_id,
-       source, external_ref, user_corrected, created_at
+       source, external_ref, user_corrected, created_at, ai_confidence
 FROM transactions
 WHERE id = ?
 `
 
 // Một giao dịch theo id. Không có dòng nào thì trả về sql.ErrNoRows.
+// Thứ tự cột khớp struct Transaction mà sqlc sinh ra (ai_confidence thêm ở 000003 nên đứng cuối).
 func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, error) {
 	row := q.db.QueryRowContext(ctx, getTransaction, id)
 	var i Transaction
@@ -65,13 +68,14 @@ func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, er
 		&i.ExternalRef,
 		&i.UserCorrected,
 		&i.CreatedAt,
+		&i.AiConfidence,
 	)
 	return i, err
 }
 
 const listTransactionsByDateRange = `-- name: ListTransactionsByDateRange :many
 SELECT id, occurred_at, amount, description, counterparty, category_id,
-       source, external_ref, user_corrected, created_at
+       source, external_ref, user_corrected, created_at, ai_confidence
 FROM transactions
 WHERE occurred_at >= ?
   AND occurred_at <  ?
@@ -85,6 +89,7 @@ type ListTransactionsByDateRangeParams struct {
 
 // Giao dịch trong nửa khoảng [from_date, to_date): lấy trọn một tháng bằng
 // from = ngày 1 tháng này, to = ngày 1 tháng sau. Dùng index idx_transactions_occurred_at.
+// Thứ tự cột khớp struct Transaction mà sqlc sinh ra (ai_confidence thêm ở 000003 nên đứng cuối).
 func (q *Queries) ListTransactionsByDateRange(ctx context.Context, arg ListTransactionsByDateRangeParams) ([]Transaction, error) {
 	rows, err := q.db.QueryContext(ctx, listTransactionsByDateRange, arg.FromDate, arg.ToDate)
 	if err != nil {
@@ -105,6 +110,7 @@ func (q *Queries) ListTransactionsByDateRange(ctx context.Context, arg ListTrans
 			&i.ExternalRef,
 			&i.UserCorrected,
 			&i.CreatedAt,
+			&i.AiConfidence,
 		); err != nil {
 			return nil, err
 		}
