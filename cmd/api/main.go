@@ -4,10 +4,13 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"fmt"
 	"io/fs"
-	"log"
+	"log/slog"
+	"net/http"
 	"os"
 	"os/signal"
+	"sync"
 	"syscall"
 	"time"
 
@@ -21,24 +24,42 @@ import (
 	"github.com/vinhnguyenbese-dev/finance-api/internal/service"
 )
 
+// shutdownTimeout is how long in-flight requests get to finish after Ctrl+C / SIGTERM.
+const shutdownTimeout = 10 * time.Second
+
 func main() {
+	// JSON logs: one object per line, easy to search in Docker or a log service.
+	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
+
+	if err := run(); err != nil {
+		slog.Error("api stopped with error", "err", err)
+		os.Exit(1)
+	}
+	slog.Info("shutdown complete")
+}
+
+// run starts everything and blocks until a signal arrives, then shuts down
+// in order: stop accepting requests and wait for in-flight ones, wait for
+// the background job, close the database. Returning an error (instead of
+// calling os.Exit deep inside) lets every defer run.
+func run() error {
 	// Local runs read .env; in Docker, Compose passes env directly and there is no file.
 	if err := godotenv.Load(); err != nil && !errors.Is(err, fs.ErrNotExist) {
-		log.Fatalf("load .env: %v", err)
+		return fmt.Errorf("load .env: %w", err)
 	}
 
 	cfg, err := config.Load()
 	if err != nil {
-		log.Fatalf("load config: %v", err)
+		return fmt.Errorf("load config: %w", err)
 	}
 
 	db, err := openDB(cfg.DSN)
 	if err != nil {
-		log.Fatalf("open db: %v", err)
+		return fmt.Errorf("open db: %w", err)
 	}
-	defer db.Close()
+	defer db.Close() // runs last: after the server and the job have stopped
 
-	// ctx is cancelled on Ctrl+C / SIGTERM; background jobs stop with it.
+	// ctx is cancelled on Ctrl+C / SIGTERM (docker compose stop sends SIGTERM).
 	ctx, stop := signal.NotifyContext(context.Background(), os.Interrupt, syscall.SIGTERM)
 	defer stop()
 
@@ -46,19 +67,44 @@ func main() {
 	queries := repository.New(db)
 	txService := service.NewTransactionService(queries, inTx(db), newCategorizer(cfg, queries))
 
+	var wg sync.WaitGroup
 	summaryJob := job.NewMonthlySummaryJob(service.NewSummaryService(summaryTx(db)), cfg.SummaryInterval)
-	go summaryJob.Run(ctx)
+	wg.Go(func() { summaryJob.Run(ctx) }) // stops when ctx is cancelled
 
-	r := newRouter(
-		handler.NewHealthHandler(db),
-		handler.NewTransactionHandler(txService),
-		handler.NewImportHandler(service.NewImportService(txService)),
-		handler.NewStatsHandler(service.NewStatsService(queries)),
-	)
-
-	if err := r.Run(":" + cfg.Port); err != nil {
-		log.Fatalf("server stopped: %v", err)
+	srv := &http.Server{
+		Addr: ":" + cfg.Port,
+		Handler: newRouter(
+			handler.NewHealthHandler(db),
+			handler.NewTransactionHandler(txService),
+			handler.NewImportHandler(service.NewImportService(txService)),
+			handler.NewStatsHandler(service.NewStatsService(queries)),
+		),
+		ReadHeaderTimeout: 5 * time.Second,
 	}
+
+	serveErr := make(chan error, 1)
+	go func() {
+		slog.Info("api listening", "addr", srv.Addr)
+		serveErr <- srv.ListenAndServe() // returns http.ErrServerClosed after Shutdown
+	}()
+
+	select {
+	case err := <-serveErr:
+		stop() // e.g. port already in use: stop the job too
+		wg.Wait()
+		return fmt.Errorf("http server: %w", err)
+	case <-ctx.Done():
+		slog.Info("shutdown signal received, draining requests")
+	}
+
+	// A fresh context: ctx is already cancelled, but Shutdown needs time to drain.
+	shutdownCtx, cancel := context.WithTimeout(context.Background(), shutdownTimeout)
+	defer cancel()
+	if err := srv.Shutdown(shutdownCtx); err != nil {
+		return fmt.Errorf("http shutdown: %w", err)
+	}
+	wg.Wait()
+	return nil
 }
 
 // openDB creates the connection pool and checks the database once.
@@ -78,7 +124,7 @@ func openDB(dsn string) (*sql.DB, error) {
 	defer cancel()
 
 	if err := db.PingContext(ctx); err != nil {
-		log.Printf("warning: database not reachable at startup: %v", err)
+		slog.Warn("database not reachable at startup", "err", err)
 	}
 
 	return db, nil
