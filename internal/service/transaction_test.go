@@ -1,0 +1,203 @@
+package service
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"testing"
+	"time"
+
+	"github.com/go-sql-driver/mysql"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/repository"
+)
+
+// fakeRepo is an in-memory TransactionRepo. Set failWith to make every call fail.
+type fakeRepo struct {
+	rows       map[int64]repository.Transaction
+	categories map[string]int64 // code -> id
+	rules      map[string]int64 // counterparty -> category id
+	nextID     int64
+	failWith   error
+}
+
+func newFakeRepo() *fakeRepo {
+	return &fakeRepo{
+		rows:       map[int64]repository.Transaction{},
+		categories: map[string]int64{"food": 1, "move": 2},
+		rules:      map[string]int64{},
+	}
+}
+
+type fakeResult struct{ id int64 }
+
+func (r fakeResult) LastInsertId() (int64, error) { return r.id, nil }
+func (r fakeResult) RowsAffected() (int64, error) { return 1, nil }
+
+func (f *fakeRepo) CreateTransaction(_ context.Context, p repository.CreateTransactionParams) (sql.Result, error) {
+	if f.failWith != nil {
+		return nil, f.failWith
+	}
+	for _, r := range f.rows {
+		if p.ExternalRef.Valid && r.Source == p.Source && r.ExternalRef == p.ExternalRef {
+			return nil, &mysql.MySQLError{Number: 1062, Message: "Duplicate entry"}
+		}
+	}
+	f.nextID++
+	f.rows[f.nextID] = repository.Transaction{
+		ID: f.nextID, OccurredAt: p.OccurredAt, Amount: p.Amount, Description: p.Description,
+		Counterparty: p.Counterparty, CategoryID: p.CategoryID, Source: p.Source, ExternalRef: p.ExternalRef,
+	}
+	return fakeResult{id: f.nextID}, nil
+}
+
+func (f *fakeRepo) GetTransaction(_ context.Context, id int64) (repository.Transaction, error) {
+	if f.failWith != nil {
+		return repository.Transaction{}, f.failWith
+	}
+	r, ok := f.rows[id]
+	if !ok {
+		return repository.Transaction{}, sql.ErrNoRows
+	}
+	return r, nil
+}
+
+func (f *fakeRepo) ListTransactionsByDateRange(_ context.Context, p repository.ListTransactionsByDateRangeParams) ([]repository.Transaction, error) {
+	if f.failWith != nil {
+		return nil, f.failWith
+	}
+	var out []repository.Transaction
+	for id := int64(1); id <= f.nextID; id++ {
+		r, ok := f.rows[id]
+		if ok && !r.OccurredAt.Before(p.FromDate) && r.OccurredAt.Before(p.ToDate) {
+			out = append(out, r)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) GetCategoryByCode(_ context.Context, code string) (repository.Category, error) {
+	if f.failWith != nil {
+		return repository.Category{}, f.failWith
+	}
+	id, ok := f.categories[code]
+	if !ok {
+		return repository.Category{}, sql.ErrNoRows
+	}
+	return repository.Category{ID: id, Code: code}, nil
+}
+
+func date(s string) time.Time {
+	t, err := time.Parse("2006-01-02", s)
+	if err != nil {
+		panic(err)
+	}
+	return t
+}
+
+func TestTransactionServiceCreate(t *testing.T) {
+	valid := CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -45000, Description: "  CIRCLE K  "}
+
+	tests := []struct {
+		name     string
+		mutate   func(in *CreateTransactionInput)
+		repoErr  error
+		wantErr  error
+		wantCat  *int64
+		wantDesc string
+	}{
+		{name: "valid, no category", mutate: func(*CreateTransactionInput) {}, wantDesc: "CIRCLE K"},
+		{name: "valid with category code", mutate: func(in *CreateTransactionInput) { in.CategoryCode = "food" }, wantCat: ptr(int64(1)), wantDesc: "CIRCLE K"},
+		{name: "zero amount", mutate: func(in *CreateTransactionInput) { in.Amount = 0 }, wantErr: ErrInvalidAmount},
+		{name: "missing date", mutate: func(in *CreateTransactionInput) { in.OccurredAt = time.Time{} }, wantErr: ErrInvalidDate},
+		{name: "blank description", mutate: func(in *CreateTransactionInput) { in.Description = "   " }, wantErr: ErrInvalidDescription},
+		{name: "bad source", mutate: func(in *CreateTransactionInput) { in.Source = "pdf" }, wantErr: ErrInvalidSource},
+		{name: "unknown category", mutate: func(in *CreateTransactionInput) { in.CategoryCode = "nope" }, wantErr: ErrUnknownCategory},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewTransactionService(newFakeRepo())
+			in := valid
+			tt.mutate(&in)
+
+			got, err := svc.Create(context.Background(), in)
+
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr != nil {
+				return
+			}
+			if got.ID == 0 || got.Description != tt.wantDesc || got.Source != "manual" {
+				t.Errorf("got %+v", got)
+			}
+			if (got.CategoryID == nil) != (tt.wantCat == nil) || (got.CategoryID != nil && *got.CategoryID != *tt.wantCat) {
+				t.Errorf("CategoryID = %v, want %v", got.CategoryID, tt.wantCat)
+			}
+		})
+	}
+}
+
+func TestTransactionServiceCreateDuplicate(t *testing.T) {
+	svc := NewTransactionService(newFakeRepo())
+	in := CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: 1, Description: "x", Source: "csv", ExternalRef: "R1"}
+
+	if _, err := svc.Create(context.Background(), in); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := svc.Create(context.Background(), in); !errors.Is(err, ErrDuplicate) {
+		t.Fatalf("second import err = %v, want ErrDuplicate", err)
+	}
+}
+
+func TestTransactionServiceDBErrorIsWrapped(t *testing.T) {
+	dbErr := errors.New("connection refused")
+	repo := newFakeRepo()
+	repo.failWith = dbErr
+	svc := NewTransactionService(repo)
+
+	_, err := svc.Create(context.Background(), CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: 1, Description: "x"})
+	if !errors.Is(err, dbErr) {
+		t.Fatalf("err = %v, want it to wrap %v", err, dbErr)
+	}
+}
+
+func TestTransactionServiceGetNotFound(t *testing.T) {
+	_, err := NewTransactionService(newFakeRepo()).Get(context.Background(), 42)
+	if !errors.Is(err, ErrNotFound) {
+		t.Fatalf("err = %v, want ErrNotFound", err)
+	}
+}
+
+func TestTransactionServiceListByMonth(t *testing.T) {
+	repo := newFakeRepo()
+	svc := NewTransactionService(repo)
+	ctx := context.Background()
+	for _, d := range []string{"2026-10-31", "2026-11-01", "2026-11-30", "2026-12-01"} {
+		if _, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date(d), Amount: -1, Description: d}); err != nil {
+			t.Fatal(err)
+		}
+	}
+
+	tests := []struct {
+		month string
+		want  int
+	}{
+		{"2026-11-15", 2}, // 1/11 và 30/11; 31/10 và 1/12 nằm ngoài
+		{"2026-10-01", 1},
+		{"2027-01-01", 0},
+	}
+	for _, tt := range tests {
+		t.Run(tt.month, func(t *testing.T) {
+			got, err := svc.ListByMonth(ctx, date(tt.month))
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got == nil || len(got) != tt.want {
+				t.Fatalf("len = %d (nil=%v), want %d", len(got), got == nil, tt.want)
+			}
+		})
+	}
+}
+
+func ptr[T any](v T) *T { return &v }

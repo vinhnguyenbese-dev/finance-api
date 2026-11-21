@@ -1,0 +1,209 @@
+// Package service holds the business rules of finance-api.
+//
+// It must not import Gin or any HTTP type: the same services will later be
+// called directly by a desktop app. Dependencies come in as small interfaces
+// declared here, so tests can pass fakes.
+package service
+
+import (
+	"context"
+	"database/sql"
+	"errors"
+	"fmt"
+	"strings"
+	"time"
+
+	"github.com/vinhnguyenbese-dev/finance-api/internal/repository"
+)
+
+// TransactionRepo is what TransactionService needs from the database.
+// *repository.Queries satisfies it without any adapter.
+type TransactionRepo interface {
+	CreateTransaction(ctx context.Context, arg repository.CreateTransactionParams) (sql.Result, error)
+	GetTransaction(ctx context.Context, id int64) (repository.Transaction, error)
+	ListTransactionsByDateRange(ctx context.Context, arg repository.ListTransactionsByDateRangeParams) ([]repository.Transaction, error)
+	GetCategoryByCode(ctx context.Context, code string) (repository.Category, error)
+}
+
+// Transaction is the service's view of a stored transaction.
+// Optional fields are pointers (nil = no value) instead of sql.Null* types.
+type Transaction struct {
+	ID            int64
+	OccurredAt    time.Time
+	Amount        int64 // VND; negative = expense, positive = income
+	Description   string
+	Counterparty  *string
+	CategoryID    *int64
+	Source        string
+	ExternalRef   *string
+	UserCorrected bool
+	CreatedAt     time.Time
+}
+
+// CreateTransactionInput is the data needed to record one transaction.
+type CreateTransactionInput struct {
+	OccurredAt   time.Time
+	Amount       int64
+	Description  string
+	Counterparty string // optional
+	CategoryCode string // optional; empty = uncategorized
+	Source       string // manual, csv or xlsx; empty means manual
+	ExternalRef  string // optional; statement document number
+}
+
+// TransactionService records and lists transactions.
+type TransactionService struct {
+	repo TransactionRepo
+}
+
+// NewTransactionService returns a TransactionService backed by repo.
+func NewTransactionService(repo TransactionRepo) *TransactionService {
+	return &TransactionService{repo: repo}
+}
+
+// Create validates in, stores it and returns the stored transaction.
+func (s *TransactionService) Create(ctx context.Context, in CreateTransactionInput) (Transaction, error) {
+	source, err := validate(&in)
+	if err != nil {
+		return Transaction{}, err
+	}
+
+	var categoryID sql.NullInt64
+	if in.CategoryCode != "" {
+		id, err := s.categoryID(ctx, in.CategoryCode)
+		if err != nil {
+			return Transaction{}, err
+		}
+		categoryID = sql.NullInt64{Int64: id, Valid: true}
+	}
+
+	res, err := s.repo.CreateTransaction(ctx, repository.CreateTransactionParams{
+		OccurredAt:   in.OccurredAt,
+		Amount:       in.Amount,
+		Description:  in.Description,
+		Counterparty: nullString(in.Counterparty),
+		CategoryID:   categoryID,
+		Source:       source,
+		ExternalRef:  nullString(in.ExternalRef),
+	})
+	if err != nil {
+		if repository.IsDuplicateKey(err) {
+			return Transaction{}, ErrDuplicate
+		}
+		return Transaction{}, fmt.Errorf("create transaction: %w", err)
+	}
+
+	id, err := res.LastInsertId()
+	if err != nil {
+		return Transaction{}, fmt.Errorf("read new transaction id: %w", err)
+	}
+	return s.Get(ctx, id)
+}
+
+// Get returns one transaction, or ErrNotFound.
+func (s *TransactionService) Get(ctx context.Context, id int64) (Transaction, error) {
+	row, err := s.repo.GetTransaction(ctx, id)
+	if errors.Is(err, sql.ErrNoRows) {
+		return Transaction{}, ErrNotFound
+	}
+	if err != nil {
+		return Transaction{}, fmt.Errorf("get transaction %d: %w", id, err)
+	}
+	return toTransaction(row), nil
+}
+
+// ListByMonth returns the transactions of the month that contains month,
+// oldest first. A month without data gives an empty, non-nil slice.
+func (s *TransactionService) ListByMonth(ctx context.Context, month time.Time) ([]Transaction, error) {
+	from, to := MonthRange(month)
+	rows, err := s.repo.ListTransactionsByDateRange(ctx, repository.ListTransactionsByDateRangeParams{
+		FromDate: from,
+		ToDate:   to,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list transactions %s: %w", from.Format("2006-01"), err)
+	}
+
+	out := make([]Transaction, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, toTransaction(r))
+	}
+	return out, nil
+}
+
+// categoryID resolves a category code such as "food" to its id.
+func (s *TransactionService) categoryID(ctx context.Context, code string) (int64, error) {
+	c, err := s.repo.GetCategoryByCode(ctx, code)
+	if errors.Is(err, sql.ErrNoRows) {
+		return 0, fmt.Errorf("%w: %q", ErrUnknownCategory, code)
+	}
+	if err != nil {
+		return 0, fmt.Errorf("get category %q: %w", code, err)
+	}
+	return c.ID, nil
+}
+
+// MonthRange returns [first day of t's month, first day of the next month).
+func MonthRange(t time.Time) (from, to time.Time) {
+	from = time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
+	return from, from.AddDate(0, 1, 0)
+}
+
+// validate trims in, checks the business rules and returns the source enum.
+func validate(in *CreateTransactionInput) (repository.TransactionsSource, error) {
+	in.Description = strings.TrimSpace(in.Description)
+	in.Counterparty = strings.TrimSpace(in.Counterparty)
+	in.CategoryCode = strings.TrimSpace(in.CategoryCode)
+	in.ExternalRef = strings.TrimSpace(in.ExternalRef)
+
+	switch {
+	case in.Amount == 0:
+		return "", ErrInvalidAmount
+	case in.OccurredAt.IsZero():
+		return "", ErrInvalidDate
+	case in.Description == "":
+		return "", ErrInvalidDescription
+	}
+
+	switch src := repository.TransactionsSource(in.Source); src {
+	case "":
+		return repository.TransactionsSourceManual, nil
+	case repository.TransactionsSourceManual, repository.TransactionsSourceCsv, repository.TransactionsSourceXlsx:
+		return src, nil
+	default:
+		return "", ErrInvalidSource
+	}
+}
+
+func toTransaction(r repository.Transaction) Transaction {
+	return Transaction{
+		ID:            r.ID,
+		OccurredAt:    r.OccurredAt,
+		Amount:        r.Amount,
+		Description:   r.Description,
+		Counterparty:  ptrString(r.Counterparty),
+		CategoryID:    ptrInt64(r.CategoryID),
+		Source:        string(r.Source),
+		ExternalRef:   ptrString(r.ExternalRef),
+		UserCorrected: r.UserCorrected,
+		CreatedAt:     r.CreatedAt,
+	}
+}
+
+func nullString(s string) sql.NullString {
+	return sql.NullString{String: s, Valid: s != ""}
+}
+
+func ptrString(n sql.NullString) *string {
+	if !n.Valid {
+		return nil
+	}
+	return &n.String
+}
+
+func ptrInt64(n sql.NullInt64) *int64 {
+	if !n.Valid {
+		return nil
+	}
+	return &n.Int64
+}

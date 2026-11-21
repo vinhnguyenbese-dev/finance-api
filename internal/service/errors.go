@@ -1,0 +1,15 @@
+package service
+
+import "errors"
+
+// Business errors. Callers check them with errors.Is; the HTTP layer maps
+// each one to a status code. Database failures are wrapped with %w instead.
+var (
+	ErrNotFound           = errors.New("not found")
+	ErrInvalidAmount      = errors.New("amount must not be zero")
+	ErrInvalidDate        = errors.New("occurred_at is required")
+	ErrInvalidDescription = errors.New("description is required")
+	ErrInvalidSource      = errors.New("source must be manual, csv or xlsx")
+	ErrUnknownCategory    = errors.New("unknown category")
+	ErrDuplicate          = errors.New("transaction already imported")
+)
