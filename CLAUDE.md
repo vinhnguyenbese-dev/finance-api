@@ -62,8 +62,8 @@ migrations/  db/seed/ (chỉ dữ liệu mẫu)
 - Không đưa dữ liệu tài chính thật vào repo; secrets để trong `.env` (commit `.env.example`).
 
 ## Categorizer: chạy theo thứ tự rẻ đến đắt
-1. Từ khoá (GRAB → Di chuyển, CIRCLE K → Ăn uống, ...)
-2. `category_rules` (đã học từ những lần sửa)
+1. `category_rules` (đã học từ những lần sửa). Đứng **trước** từ khoá (quyết định ở T09): nếu người dùng đã sửa "GRAB FOOD" sang Ăn uống thì luật đã học phải thắng từ khoá mặc định `GRAB`; để từ khoá trước thì luật không bao giờ được dùng.
+2. Từ khoá (GRAB → Di chuyển, CIRCLE K → Ăn uống, ...)
 3. LLM qua Ollama: chỉ gọi khi 1 và 2 không có kết quả; trả về danh mục kèm confidence; confidence thấp thì để người dùng chọn.
 
 Bắt buộc có timeout bằng `context` và fallback khi AI lỗi/chậm. Chỉ gửi cho AI phần mô tả cần thiết. Khi chạy trong Docker, API gọi Ollama trên máy host qua `host.docker.internal`.

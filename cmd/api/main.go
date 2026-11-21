@@ -36,7 +36,10 @@ func main() {
 
 	// Wiring: repository -> service -> handler -> router.
 	queries := repository.New(db)
-	txService := service.NewTransactionService(queries, categorizer.NewKeywordCategorizer(categorizer.DefaultKeywords))
+	txService := service.NewTransactionService(queries, inTx(db), categorizer.Chain{
+		categorizer.NewRuleCategorizer(queries), // learned from the user's corrections: wins over defaults
+		categorizer.NewKeywordCategorizer(categorizer.DefaultKeywords),
+	})
 
 	r := newRouter(
 		handler.NewHealthHandler(db),
@@ -69,4 +72,12 @@ func openDB(dsn string) (*sql.DB, error) {
 	}
 
 	return db, nil
+}
+
+// inTx adapts repository.InTx to service.TxFunc. It lives in main because
+// only main knows both the concrete repository and the service.
+func inTx(db *sql.DB) service.TxFunc {
+	return func(ctx context.Context, fn func(service.TransactionRepo) error) error {
+		return repository.InTx(ctx, db, func(q *repository.Queries) error { return fn(q) })
+	}
 }

@@ -25,9 +25,14 @@ type TransactionRepo interface {
 	GetTransaction(ctx context.Context, id int64) (repository.Transaction, error)
 	ListTransactionsByDateRange(ctx context.Context, arg repository.ListTransactionsByDateRangeParams) ([]repository.Transaction, error)
 	UpdateTransactionCategory(ctx context.Context, arg repository.UpdateTransactionCategoryParams) error
+	UpsertCategoryRule(ctx context.Context, arg repository.UpsertCategoryRuleParams) error
 	GetCategoryByCode(ctx context.Context, code string) (repository.Category, error)
 	ListCategories(ctx context.Context) ([]repository.Category, error)
 }
+
+// TxFunc runs fn inside one database transaction: everything fn does through
+// the TransactionRepo it receives is committed together or not at all.
+type TxFunc func(ctx context.Context, fn func(TransactionRepo) error) error
 
 // Category is a reporting bucket such as "Ăn uống".
 type Category struct {
@@ -65,14 +70,15 @@ type CreateTransactionInput struct {
 // TransactionService records and lists transactions.
 type TransactionService struct {
 	repo        TransactionRepo
+	inTx        TxFunc
 	categorizer categorizer.Categorizer
 }
 
 // NewTransactionService returns a TransactionService backed by repo.
-// cat guesses the category of new transactions that come without one;
-// nil turns automatic categorization off.
-func NewTransactionService(repo TransactionRepo, cat categorizer.Categorizer) *TransactionService {
-	return &TransactionService{repo: repo, categorizer: cat}
+// inTx runs multi-step updates atomically. cat guesses the category of new
+// transactions that come without one; nil turns that off.
+func NewTransactionService(repo TransactionRepo, inTx TxFunc, cat categorizer.Categorizer) *TransactionService {
+	return &TransactionService{repo: repo, inTx: inTx, categorizer: cat}
 }
 
 // Create validates in, stores it and returns the stored transaction.
@@ -149,23 +155,45 @@ func (s *TransactionService) ListByMonth(ctx context.Context, month time.Time) (
 	return out, nil
 }
 
-// UpdateCategory sets the category of transaction id to the category with
-// code, marks it as corrected by the user and returns the updated transaction.
+// UpdateCategory sets the category of transaction id, marks it as corrected
+// by the user and learns the rule "this counterparty -> this category", so
+// the next transaction from the same counterparty gets the same category.
+// Both writes happen in one database transaction.
 func (s *TransactionService) UpdateCategory(ctx context.Context, id int64, code string) (Transaction, error) {
 	categoryID, err := s.categoryID(ctx, strings.TrimSpace(code))
 	if err != nil {
 		return Transaction{}, err
 	}
-	if _, err := s.Get(ctx, id); err != nil {
-		return Transaction{}, err
-	}
 
-	err = s.repo.UpdateTransactionCategory(ctx, repository.UpdateTransactionCategoryParams{
-		CategoryID: sql.NullInt64{Int64: categoryID, Valid: true},
-		ID:         id,
+	err = s.inTx(ctx, func(repo TransactionRepo) error {
+		row, err := repo.GetTransaction(ctx, id)
+		if errors.Is(err, sql.ErrNoRows) {
+			return ErrNotFound
+		}
+		if err != nil {
+			return fmt.Errorf("get transaction %d: %w", id, err)
+		}
+
+		err = repo.UpdateTransactionCategory(ctx, repository.UpdateTransactionCategoryParams{
+			CategoryID: sql.NullInt64{Int64: categoryID, Valid: true},
+			ID:         id,
+		})
+		if err != nil {
+			return fmt.Errorf("update category of transaction %d: %w", id, err)
+		}
+
+		key := categorizer.NormalizeCounterparty(row.Counterparty.String)
+		if key == "" {
+			return nil // no counterparty: nothing to learn
+		}
+		err = repo.UpsertCategoryRule(ctx, repository.UpsertCategoryRuleParams{Counterparty: key, CategoryID: categoryID})
+		if err != nil {
+			return fmt.Errorf("learn rule for %q: %w", key, err)
+		}
+		return nil
 	})
 	if err != nil {
-		return Transaction{}, fmt.Errorf("update category of transaction %d: %w", id, err)
+		return Transaction{}, err
 	}
 	return s.Get(ctx, id)
 }

@@ -19,6 +19,7 @@ type fakeRepo struct {
 	rules      map[string]int64 // counterparty -> category id
 	nextID     int64
 	failWith   error
+	failRule   error // only UpsertCategoryRule fails
 }
 
 func newFakeRepo() *fakeRepo {
@@ -98,6 +99,45 @@ func (f *fakeRepo) UpdateTransactionCategory(_ context.Context, p repository.Upd
 	return nil
 }
 
+func (f *fakeRepo) UpsertCategoryRule(_ context.Context, p repository.UpsertCategoryRuleParams) error {
+	if f.failRule != nil {
+		return f.failRule
+	}
+	f.rules[p.Counterparty] = p.CategoryID
+	return nil
+}
+
+// clone copies the repo state, so fakeInTx can throw the copy away on error.
+func (f *fakeRepo) clone() *fakeRepo {
+	c := *f
+	c.rows = map[int64]repository.Transaction{}
+	for k, v := range f.rows {
+		c.rows[k] = v
+	}
+	c.rules = map[string]int64{}
+	for k, v := range f.rules {
+		c.rules[k] = v
+	}
+	return &c
+}
+
+// fakeInTx mimics a DB transaction: fn works on a copy, which replaces the
+// real state only when fn succeeds (commit) and is dropped otherwise (rollback).
+func fakeInTx(repo *fakeRepo) TxFunc {
+	return func(_ context.Context, fn func(TransactionRepo) error) error {
+		work := repo.clone()
+		if err := fn(work); err != nil {
+			return err
+		}
+		*repo = *work
+		return nil
+	}
+}
+
+func newTestService(repo *fakeRepo, cat categorizer.Categorizer) *TransactionService {
+	return NewTransactionService(repo, fakeInTx(repo), cat)
+}
+
 func (f *fakeRepo) ListCategories(context.Context) ([]repository.Category, error) {
 	if f.failWith != nil {
 		return nil, f.failWith
@@ -135,7 +175,7 @@ func TestTransactionServiceCreate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := NewTransactionService(newFakeRepo(), nil)
+			svc := newTestService(newFakeRepo(), nil)
 			in := valid
 			tt.mutate(&in)
 
@@ -158,7 +198,7 @@ func TestTransactionServiceCreate(t *testing.T) {
 }
 
 func TestTransactionServiceCreateDuplicate(t *testing.T) {
-	svc := NewTransactionService(newFakeRepo(), nil)
+	svc := newTestService(newFakeRepo(), nil)
 	in := CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: 1, Description: "x", Source: "csv", ExternalRef: "R1"}
 
 	if _, err := svc.Create(context.Background(), in); err != nil {
@@ -173,7 +213,7 @@ func TestTransactionServiceDBErrorIsWrapped(t *testing.T) {
 	dbErr := errors.New("connection refused")
 	repo := newFakeRepo()
 	repo.failWith = dbErr
-	svc := NewTransactionService(repo, nil)
+	svc := newTestService(repo, nil)
 
 	_, err := svc.Create(context.Background(), CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: 1, Description: "x"})
 	if !errors.Is(err, dbErr) {
@@ -182,7 +222,7 @@ func TestTransactionServiceDBErrorIsWrapped(t *testing.T) {
 }
 
 func TestTransactionServiceGetNotFound(t *testing.T) {
-	_, err := NewTransactionService(newFakeRepo(), nil).Get(context.Background(), 42)
+	_, err := newTestService(newFakeRepo(), nil).Get(context.Background(), 42)
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -190,7 +230,7 @@ func TestTransactionServiceGetNotFound(t *testing.T) {
 
 func TestTransactionServiceListByMonth(t *testing.T) {
 	repo := newFakeRepo()
-	svc := NewTransactionService(repo, nil)
+	svc := newTestService(repo, nil)
 	ctx := context.Background()
 	for _, d := range []string{"2026-10-31", "2026-11-01", "2026-11-30", "2026-12-01"} {
 		if _, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date(d), Amount: -1, Description: d}); err != nil {
@@ -223,7 +263,7 @@ func ptr[T any](v T) *T { return &v }
 
 func TestTransactionServiceUpdateCategory(t *testing.T) {
 	ctx := context.Background()
-	svc := NewTransactionService(newFakeRepo(), nil)
+	svc := newTestService(newFakeRepo(), nil)
 	tx, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "GRAB"})
 	if err != nil {
 		t.Fatal(err)
@@ -280,7 +320,7 @@ func TestTransactionServiceCreateUsesCategorizer(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := NewTransactionService(newFakeRepo(), tt.cat)
+			svc := newTestService(newFakeRepo(), tt.cat)
 			tt.in.OccurredAt, tt.in.Amount = date("2026-11-20"), -1
 
 			got, err := svc.Create(context.Background(), tt.in)
@@ -291,5 +331,46 @@ func TestTransactionServiceCreateUsesCategorizer(t *testing.T) {
 				t.Errorf("CategoryID = %v, want %v", got.CategoryID, tt.wantCat)
 			}
 		})
+	}
+}
+
+func TestUpdateCategoryLearnsRule(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRepo()
+	svc := newTestService(repo, nil)
+	tx, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "x", Counterparty: "Grab Food"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if _, err := svc.UpdateCategory(ctx, tx.ID, "food"); err != nil {
+		t.Fatal(err)
+	}
+	if got := repo.rules["GRAB FOOD"]; got != 1 {
+		t.Fatalf("rule GRAB FOOD -> %d, want 1 (food); rules = %v", got, repo.rules)
+	}
+}
+
+func TestUpdateCategoryRollsBackOnError(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRepo()
+	svc := newTestService(repo, nil)
+	tx, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "x", Counterparty: "GRAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	ruleErr := errors.New("disk full")
+	repo.failRule = ruleErr // the second write of the transaction fails
+	if _, err := svc.UpdateCategory(ctx, tx.ID, "food"); !errors.Is(err, ruleErr) {
+		t.Fatalf("err = %v, want %v", err, ruleErr)
+	}
+
+	got := repo.rows[tx.ID]
+	if got.CategoryID.Valid || got.UserCorrected {
+		t.Errorf("transaction changed although the update failed: %+v", got)
+	}
+	if len(repo.rules) != 0 {
+		t.Errorf("rules = %v, want none", repo.rules)
 	}
 }
