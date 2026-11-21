@@ -10,9 +10,11 @@ import (
 	"database/sql"
 	"errors"
 	"fmt"
+	"log/slog"
 	"strings"
 	"time"
 
+	"github.com/vinhnguyenbese-dev/finance-api/internal/categorizer"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/repository"
 )
 
@@ -62,12 +64,15 @@ type CreateTransactionInput struct {
 
 // TransactionService records and lists transactions.
 type TransactionService struct {
-	repo TransactionRepo
+	repo        TransactionRepo
+	categorizer categorizer.Categorizer
 }
 
 // NewTransactionService returns a TransactionService backed by repo.
-func NewTransactionService(repo TransactionRepo) *TransactionService {
-	return &TransactionService{repo: repo}
+// cat guesses the category of new transactions that come without one;
+// nil turns automatic categorization off.
+func NewTransactionService(repo TransactionRepo, cat categorizer.Categorizer) *TransactionService {
+	return &TransactionService{repo: repo, categorizer: cat}
 }
 
 // Create validates in, stores it and returns the stored transaction.
@@ -75,6 +80,10 @@ func (s *TransactionService) Create(ctx context.Context, in CreateTransactionInp
 	source, err := validate(&in)
 	if err != nil {
 		return Transaction{}, err
+	}
+
+	if in.CategoryCode == "" {
+		in.CategoryCode = s.guessCategory(ctx, in)
 	}
 
 	var categoryID sql.NullInt64
@@ -172,6 +181,23 @@ func (s *TransactionService) Categories(ctx context.Context) ([]Category, error)
 		out = append(out, Category{ID: r.ID, Code: r.Code, Name: r.Name})
 	}
 	return out, nil
+}
+
+// guessCategory asks the categorizer for a category code. A failing
+// categorizer never fails the request: the transaction stays uncategorized.
+func (s *TransactionService) guessCategory(ctx context.Context, in CreateTransactionInput) string {
+	if s.categorizer == nil {
+		return ""
+	}
+	res, err := s.categorizer.Categorize(ctx, categorizer.Input{
+		Description:  in.Description,
+		Counterparty: in.Counterparty,
+	})
+	if err != nil {
+		slog.WarnContext(ctx, "categorizer failed, leaving transaction uncategorized", "err", err)
+		return ""
+	}
+	return res.Code
 }
 
 // categoryID resolves a category code such as "food" to its id.
