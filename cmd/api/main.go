@@ -44,6 +44,7 @@ func main() {
 	r := newRouter(
 		handler.NewHealthHandler(db),
 		handler.NewTransactionHandler(txService),
+		handler.NewImportHandler(service.NewImportService(txService)),
 	)
 
 	if err := r.Run(":" + cfg.Port); err != nil {
