@@ -3,3 +3,9 @@
 SELECT id, code, name, created_at
 FROM categories
 ORDER BY id;
+
+-- name: GetCategoryByCode :one
+-- Tìm danh mục theo mã cố định (food, move, ...). Không có thì trả về sql.ErrNoRows.
+SELECT id, code, name, created_at
+FROM categories
+WHERE code = ?;

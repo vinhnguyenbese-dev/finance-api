@@ -9,6 +9,25 @@ import (
 	"context"
 )
 
+const getCategoryByCode = `-- name: GetCategoryByCode :one
+SELECT id, code, name, created_at
+FROM categories
+WHERE code = ?
+`
+
+// Tìm danh mục theo mã cố định (food, move, ...). Không có thì trả về sql.ErrNoRows.
+func (q *Queries) GetCategoryByCode(ctx context.Context, code string) (Category, error) {
+	row := q.db.QueryRowContext(ctx, getCategoryByCode, code)
+	var i Category
+	err := row.Scan(
+		&i.ID,
+		&i.Code,
+		&i.Name,
+		&i.CreatedAt,
+	)
+	return i, err
+}
+
 const listCategories = `-- name: ListCategories :many
 SELECT id, code, name, created_at
 FROM categories
