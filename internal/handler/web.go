@@ -1,0 +1,543 @@
+package handler
+
+import (
+	"bytes"
+	"context"
+	"embed"
+	"errors"
+	"fmt"
+	"html/template"
+	"log/slog"
+	"net/http"
+	"net/url"
+	"strconv"
+	"strings"
+	"time"
+
+	"github.com/gin-gonic/gin"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/importer"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/service"
+)
+
+//go:embed templates/index.html
+var templateFS embed.FS
+
+// pageTemplate is parsed once when the program starts: a broken template
+// stops it right away instead of failing on the first request. The file is
+// embedded in the binary, so the Docker image needs nothing extra.
+var pageTemplate = template.Must(template.New("index.html").Funcs(template.FuncMap{
+	"vnd":      formatVND,
+	"monthOf":  monthTitle,
+	"monthIn":  monthInText,
+	"monShort": func(t time.Time) string { return "T" + strconv.Itoa(int(t.Month())) },
+	"day":      func(t time.Time) string { return t.Format("02/01") },
+	"pct": func(p float64) string {
+		return strings.Replace(strconv.FormatFloat(p, 'f', 1, 64), ".", ",", 1) + "%"
+	},
+}).ParseFS(templateFS, "templates/index.html"))
+
+// The page is in Vietnamese. Go's time package only knows English month
+// names, so months are written as numbers: "Tháng 11/2026".
+
+// monthTitle starts a heading or a label: "Tháng 11/2026".
+func monthTitle(t time.Time) string { return "Tháng " + t.Format("1/2006") }
+
+// monthInText goes inside a sentence: "trong tháng 11/2026".
+func monthInText(t time.Time) string { return "tháng " + t.Format("1/2006") }
+
+// doneNotices are the messages shown after a successful form. The redirect
+// URL carries only the key, so nothing the user typed ends up in the URL.
+var doneNotices = map[string]string{
+	"added":     "Đã thêm giao dịch.",
+	"corrected": "Đã lưu danh mục. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ được xếp vào danh mục này.",
+}
+
+// webMessage is the Vietnamese text the page shows for a service error. The
+// JSON API keeps the English err.Error(); the status still comes from
+// errorStatus, which also logs the unknown errors.
+func webMessage(err error) string {
+	switch {
+	case errors.Is(err, service.ErrNotFound):
+		return "Không tìm thấy giao dịch này."
+	case errors.Is(err, service.ErrDuplicate):
+		return "Giao dịch này đã có rồi."
+	case errors.Is(err, service.ErrInvalidAmount):
+		return "Số tiền phải khác 0."
+	case errors.Is(err, service.ErrInvalidDate):
+		return "Hãy chọn ngày giao dịch."
+	case errors.Is(err, service.ErrInvalidDescription):
+		return "Hãy nhập mô tả."
+	case errors.Is(err, service.ErrInvalidSource):
+		return "Nguồn phải là nhập tay, CSV hoặc XLSX."
+	case errors.Is(err, service.ErrUnknownCategory):
+		return "Không có danh mục này."
+	case errors.Is(err, service.ErrInvalidInput):
+		return "Không đọc được file sao kê. File cần một dòng tiêu đề có ngày, mô tả và số tiền (hoặc ghi nợ, ghi có)."
+	}
+	return "Lỗi máy chủ, hãy thử lại sau."
+}
+
+// webError gives the status and the Vietnamese message for a service error.
+func webError(c *gin.Context, err error) (int, string) {
+	status, _ := errorStatus(c, err)
+	return status, webMessage(err)
+}
+
+// WebHandler serves the web page under /ui. It calls the same services as the
+// JSON handlers; only the answer differs (HTML instead of JSON).
+type WebHandler struct {
+	tx    TransactionService
+	stats StatsService
+	imp   ImportService
+	now   func() time.Time // picks the month shown by default; tests pin it
+}
+
+// NewWebHandler returns a WebHandler that calls the given services.
+func NewWebHandler(tx TransactionService, stats StatsService, imp ImportService) *WebHandler {
+	return &WebHandler{tx: tx, stats: stats, imp: imp, now: time.Now}
+}
+
+// trendMonths is how many months the income/spending chart shows, ending at
+// the month on the page.
+const trendMonths = 6
+
+// pageData is everything the template shows.
+type pageData struct {
+	Month      time.Time // first day of the month shown
+	MonthValue string    // YYYY-MM, for the month picker and the forms' hidden field
+	Prev, Next string    // YYYY-MM
+	Income     int64     // positive VND
+	Expense    int64     // positive VND
+	Net        int64     // Income - Expense
+	Trend      trendChart
+	ByCategory []categoryBar
+	Rows       []txRow
+	Categories []service.Category
+	Notice     notice
+	Add        addForm
+}
+
+// trendChart is the column chart of income and spending per month. Bar
+// heights are a share of the top tick, computed on integers like every other
+// percentage in the app; the float is only the CSS value.
+type trendChart struct {
+	Months []trendMonth
+	Ticks  []chartTick // bottom to top; the first is the 0 baseline
+	Empty  bool        // no income and no spending in any of the months
+}
+
+type trendMonth struct {
+	Month      time.Time // first day of the month
+	Income     int64
+	Expense    int64
+	IncomePct  float64 // bar height, % of the top tick
+	ExpensePct float64
+	Selected   bool // the month shown on the page
+}
+
+type chartTick struct {
+	Pos   float64 // % from the bottom of the plot
+	Label string  // compact: 0, 500K, 1.5M
+}
+
+// categoryBar is one row of the spending-by-category chart. Width is relative
+// to the largest category, so the ranked bars fill the space; Percent (the
+// share of the month's spending) is printed beside it.
+type categoryBar struct {
+	service.CategoryTotal
+	Width float64
+}
+
+// txRow is one transaction with the code of its category, so the picker can
+// mark the current one ("" when uncategorized).
+type txRow struct {
+	service.Transaction
+	CategoryCode string
+}
+
+// notice is the banner at the top of the page.
+type notice struct {
+	Text   string
+	Error  bool
+	Import *service.ImportResult // set after an import: its row errors are listed
+}
+
+// addForm holds what was typed in the add form, so a mistake does not lose it.
+type addForm struct {
+	OccurredAt   string
+	Kind         string // expense or income
+	Amount       string
+	Description  string
+	Counterparty string
+	Category     string            // category code; "" = pick automatically
+	Errors       map[string]string // field name -> what to fix
+}
+
+// Index handles GET /ui?month=2026-11. Without month it shows the current month.
+func (h *WebHandler) Index(c *gin.Context) {
+	month := h.now()
+	status := http.StatusOK
+	var data pageData
+
+	if q := c.Query("month"); q != "" {
+		m, err := time.Parse(monthLayout, q)
+		if err != nil {
+			status = http.StatusBadRequest
+			data.Notice = notice{Text: "Tháng phải có dạng 2026-11.", Error: true}
+		} else {
+			month = m
+		}
+	}
+	if text, ok := doneNotices[c.Query("done")]; ok && data.Notice.Text == "" {
+		data.Notice = notice{Text: text}
+	}
+	h.render(c, status, month, data)
+}
+
+// Create handles the add form (POST /ui/transactions). On success it redirects
+// to the month of the new transaction (post/redirect/get: reloading the page
+// does not add it twice); on a mistake it shows the form again as typed.
+func (h *WebHandler) Create(c *gin.Context) {
+	form := addForm{
+		OccurredAt:   c.PostForm("occurred_at"),
+		Kind:         c.PostForm("kind"),
+		Amount:       c.PostForm("amount"),
+		Description:  c.PostForm("description"),
+		Counterparty: c.PostForm("counterparty"),
+		Category:     c.PostForm("category"),
+		Errors:       map[string]string{},
+	}
+	month := h.formMonth(c)
+
+	day, err := time.Parse(dateLayout, form.OccurredAt)
+	if err != nil {
+		form.Errors["occurred_at"] = "Hãy chọn ngày giao dịch."
+	}
+	if form.Kind != "expense" && form.Kind != "income" {
+		form.Errors["kind"] = "Hãy chọn chi hoặc thu."
+	}
+	// The statement parser already reads "45.000", "45,000" or "45000 VND".
+	amount, err := importer.ParseAmount(form.Amount)
+	if err != nil || amount == 0 {
+		form.Errors["amount"] = "Nhập số tiền bằng đồng, ví dụ 45.000."
+	}
+	if len(form.Errors) > 0 {
+		h.render(c, http.StatusBadRequest, month, pageData{Add: form})
+		return
+	}
+
+	// The sign comes from the kind, whatever was typed.
+	if amount < 0 {
+		amount = -amount
+	}
+	if form.Kind == "expense" {
+		amount = -amount
+	}
+
+	tx, err := h.tx.Create(c.Request.Context(), service.CreateTransactionInput{
+		OccurredAt:   day,
+		Amount:       amount,
+		Description:  form.Description,
+		Counterparty: form.Counterparty,
+		CategoryCode: form.Category,
+		Source:       "manual",
+	})
+	if err != nil {
+		status, msg := webError(c, err)
+		var banner notice
+		if field := addFormField(err); field != "" {
+			form.Errors[field] = msg
+		} else {
+			banner = notice{Text: msg, Error: true}
+		}
+		h.render(c, status, month, pageData{Add: form, Notice: banner})
+		return
+	}
+	redirectToMonth(c, tx.OccurredAt, "added")
+}
+
+// UpdateCategory handles the category picker of one row
+// (POST /ui/transactions/:id/category).
+func (h *WebHandler) UpdateCategory(c *gin.Context) {
+	month := h.formMonth(c)
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		h.render(c, http.StatusBadRequest, month, pageData{Notice: notice{Text: "Mã giao dịch phải là số nguyên dương.", Error: true}})
+		return
+	}
+
+	if _, err := h.tx.UpdateCategory(c.Request.Context(), id, c.PostForm("category")); err != nil {
+		status, msg := webError(c, err)
+		h.render(c, status, month, pageData{Notice: notice{Text: msg, Error: true}})
+		return
+	}
+	redirectToMonth(c, month, "corrected")
+}
+
+// Import handles the upload form (POST /ui/imports) and shows the report,
+// with every line that could not be imported, at the top of the page.
+func (h *WebHandler) Import(c *gin.Context) {
+	f, format, err := openUpload(c) // first: it limits the body size before the form is read
+	month := h.formMonth(c)
+	var bad uploadError
+	if errors.As(err, &bad) {
+		text := "Hãy chọn file sao kê (.csv hoặc .xlsx)."
+		if bad.tooLarge {
+			text = fmt.Sprintf("File lớn hơn %d MB.", maxImportSize>>20)
+		}
+		h.render(c, http.StatusBadRequest, month, pageData{Notice: notice{Text: text, Error: true}})
+		return
+	}
+	if err != nil {
+		status, msg := webError(c, err)
+		h.render(c, status, month, pageData{Notice: notice{Text: msg, Error: true}})
+		return
+	}
+	defer f.Close()
+
+	if format != service.FormatCSV && format != service.FormatXLSX {
+		h.render(c, http.StatusBadRequest, month, pageData{Notice: notice{Text: "Chỉ nhận file .csv hoặc .xlsx.", Error: true}})
+		return
+	}
+
+	res, err := h.imp.Import(c.Request.Context(), f, format)
+	if err != nil {
+		status, msg := webError(c, err)
+		h.render(c, status, month, pageData{Notice: notice{Text: msg, Error: true}})
+		return
+	}
+
+	text := fmt.Sprintf("Đã nhập %d giao dịch, bỏ qua %d giao dịch đã có.", res.Imported, res.Skipped)
+	if n := len(res.Errors); n > 0 {
+		text += fmt.Sprintf(" %d dòng không nhập được:", n)
+	}
+	h.render(c, http.StatusOK, month, pageData{Notice: notice{Text: text, Import: &res}})
+}
+
+// CrossOriginGuard rejects state-changing requests that a browser sends from
+// another site (CSRF). The app has no login, so without it any page the user
+// opens could post a form to the API on localhost. It reads the browser's
+// Sec-Fetch-Site / Origin headers; curl and other non-browser clients send
+// neither and pass.
+func CrossOriginGuard() gin.HandlerFunc {
+	cop := http.NewCrossOriginProtection()
+	return func(c *gin.Context) {
+		if err := cop.Check(c.Request); err != nil {
+			c.AbortWithStatusJSON(http.StatusForbidden, errorResponse{Error: "cross-origin request rejected"})
+			return
+		}
+		c.Next()
+	}
+}
+
+// render loads the month's data into data and writes the page with status.
+// When loading fails the page still shows, with the error in the banner.
+func (h *WebHandler) render(c *gin.Context, status int, month time.Time, data pageData) {
+	from, next := service.MonthRange(month)
+	data.Month = from
+	data.MonthValue = from.Format(monthLayout)
+	data.Prev = from.AddDate(0, -1, 0).Format(monthLayout)
+	data.Next = next.Format(monthLayout)
+	if data.Add.Kind == "" {
+		data.Add = addForm{OccurredAt: h.now().Format(dateLayout), Kind: "expense"}
+	}
+
+	if err := h.load(c.Request.Context(), from, &data); err != nil {
+		st, msg := webError(c, err)
+		status = st
+		data.Notice = notice{Text: "Không tải được dữ liệu " + monthInText(from) + ". " + msg, Error: true}
+	}
+
+	// Render into a buffer first: a template error then gives a clean 500
+	// instead of half a page.
+	var buf bytes.Buffer
+	if err := pageTemplate.Execute(&buf, data); err != nil {
+		slog.ErrorContext(c.Request.Context(), "render page", "err", err)
+		c.String(http.StatusInternalServerError, "internal error")
+		return
+	}
+	c.Data(status, "text/html; charset=utf-8", buf.Bytes())
+}
+
+// load fills the totals, the charts, the categories and the transactions
+// (newest first) of the month that starts at month.
+func (h *WebHandler) load(ctx context.Context, month time.Time, data *pageData) error {
+	// One query for the chart's months; the last one is the month shown.
+	totals, err := h.stats.Monthly(ctx, month.AddDate(0, -(trendMonths-1), 0), month)
+	if err != nil {
+		return err
+	}
+	data.Trend = newTrendChart(totals, month)
+	last := data.Trend.Months[len(data.Trend.Months)-1]
+	data.Income, data.Expense = last.Income, last.Expense
+	data.Net = data.Income - data.Expense
+
+	byCategory, err := h.stats.ByCategory(ctx, month)
+	if err != nil {
+		return err
+	}
+	data.ByCategory = newCategoryBars(byCategory)
+	if data.Categories, err = h.tx.Categories(ctx); err != nil {
+		return err
+	}
+	codes := make(map[int64]string, len(data.Categories))
+	for _, cat := range data.Categories {
+		codes[cat.ID] = cat.Code
+	}
+
+	txs, err := h.tx.ListByMonth(ctx, month)
+	if err != nil {
+		return err
+	}
+	data.Rows = make([]txRow, 0, len(txs))
+	for i := len(txs) - 1; i >= 0; i-- {
+		row := txRow{Transaction: txs[i]}
+		if id := txs[i].CategoryID; id != nil {
+			row.CategoryCode = codes[*id]
+		}
+		data.Rows = append(data.Rows, row)
+	}
+	return nil
+}
+
+// newTrendChart lays out trendMonths months ending at last (a first day of a
+// month). Months without transactions are missing from totals and get empty
+// bars. The axis gets round ticks (0, 5M, 10M, 15M) whose top covers the
+// largest bar.
+func newTrendChart(totals []service.MonthTotal, last time.Time) trendChart {
+	byMonth := make(map[string]service.MonthTotal, len(totals))
+	for _, t := range totals {
+		byMonth[t.Month.Format(monthLayout)] = t
+	}
+
+	var c trendChart
+	var top int64
+	first := last.AddDate(0, -(trendMonths - 1), 0)
+	for i := range trendMonths {
+		m := first.AddDate(0, i, 0)
+		t := byMonth[m.Format(monthLayout)]
+		c.Months = append(c.Months, trendMonth{Month: m, Income: t.Income, Expense: t.Expense, Selected: i == trendMonths-1})
+		top = max(top, t.Income, t.Expense)
+	}
+	if top == 0 {
+		c.Empty = true
+		return c
+	}
+
+	step := niceStep(top, 4)
+	steps := (top + step - 1) / step
+	axisTop := step * steps
+	for i := range steps + 1 {
+		c.Ticks = append(c.Ticks, chartTick{Pos: service.Percent(i*step, axisTop), Label: compactVND(i * step)})
+	}
+	for i := range c.Months {
+		c.Months[i].IncomePct = service.Percent(c.Months[i].Income, axisTop)
+		c.Months[i].ExpensePct = service.Percent(c.Months[i].Expense, axisTop)
+	}
+	return c
+}
+
+// newCategoryBars sizes each category's bar against the largest one
+// (the service returns them largest first).
+func newCategoryBars(totals []service.CategoryTotal) []categoryBar {
+	var largest int64
+	for _, t := range totals {
+		largest = max(largest, t.Expense)
+	}
+	out := make([]categoryBar, 0, len(totals))
+	for _, t := range totals {
+		out = append(out, categoryBar{CategoryTotal: t, Width: service.Percent(t.Expense, largest)})
+	}
+	return out
+}
+
+// niceStep returns a round tick step (1, 2, 2.5 or 5 times a power of ten)
+// such that n steps reach at least top.
+func niceStep(top, n int64) int64 {
+	raw := (top + n - 1) / n
+	mag := int64(1)
+	for mag*10 <= raw {
+		mag *= 10
+	}
+	for _, tenths := range []int64{10, 20, 25, 50} {
+		if s := mag * tenths / 10; s >= raw {
+			return s
+		}
+	}
+	return mag * 10
+}
+
+// compactVND shortens an axis value the Vietnamese way: 500k, 1,5tr, 15tr,
+// 1,2 tỷ. Ticks are round numbers, so one decimal is enough.
+func compactVND(v int64) string {
+	for _, u := range []struct {
+		size   int64
+		suffix string
+	}{{1_000_000_000, " tỷ"}, {1_000_000, "tr"}, {1_000, "k"}} {
+		if v >= u.size {
+			tenths := v * 10 / u.size
+			s := strconv.FormatInt(tenths/10, 10)
+			if tenths%10 != 0 {
+				s += "," + strconv.FormatInt(tenths%10, 10)
+			}
+			return s + u.suffix
+		}
+	}
+	return strconv.FormatInt(v, 10)
+}
+
+// formMonth reads the month the form was sent from (hidden field "month"),
+// so the answer shows the same month. It falls back to the current month.
+func (h *WebHandler) formMonth(c *gin.Context) time.Time {
+	if m, err := time.Parse(monthLayout, c.PostForm("month")); err == nil {
+		return m
+	}
+	return h.now()
+}
+
+// redirectToMonth answers a successful form with 303 See Other, so the
+// browser loads the month's page with GET.
+func redirectToMonth(c *gin.Context, month time.Time, done string) {
+	q := url.Values{"month": {month.Format(monthLayout)}, "done": {done}}
+	c.Redirect(http.StatusSeeOther, "/ui?"+q.Encode())
+}
+
+// addFormField says which field of the add form a service error belongs to,
+// so the message shows under that field; "" means the banner.
+func addFormField(err error) string {
+	switch {
+	case errors.Is(err, service.ErrInvalidAmount):
+		return "amount"
+	case errors.Is(err, service.ErrInvalidDate):
+		return "occurred_at"
+	case errors.Is(err, service.ErrInvalidDescription):
+		return "description"
+	case errors.Is(err, service.ErrUnknownCategory):
+		return "category"
+	}
+	return ""
+}
+
+// formatVND writes an amount the way Vietnamese statements do: dots between
+// thousands, a real minus sign and the đồng sign after a no-break space, so
+// the number never wraps away from its unit: −1.250.000 ₫.
+func formatVND(v int64) string {
+	u := uint64(v)
+	sign := ""
+	if v < 0 {
+		u = uint64(-(v + 1)) + 1 // also right for math.MinInt64, whose negation overflows
+		sign = "−"
+	}
+	digits := strconv.FormatUint(u, 10)
+
+	var b strings.Builder
+	b.WriteString(sign)
+	for i, d := range digits {
+		if i > 0 && (len(digits)-i)%3 == 0 {
+			b.WriteByte('.')
+		}
+		b.WriteRune(d)
+	}
+	b.WriteString(" ₫")
+	return b.String()
+}

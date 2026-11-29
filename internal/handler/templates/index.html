@@ -1,0 +1,467 @@
+<!doctype html>
+<html lang="vi">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
+<title>finance-api: thu chi {{monthIn .Month}}</title>
+<meta name="description" content="Thu chi cá nhân theo tháng: tổng thu, chi theo danh mục và từng giao dịch, nhập từ sao kê ngân hàng.">
+<meta name="theme-color" content="#0a0d14">
+<link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 24 24'%3E%3Crect width='24' height='24' rx='4' fill='%23e9edf3'/%3E%3Ccircle cx='12' cy='12' r='5.5' fill='none' stroke='%230a0d14' stroke-width='2.5'/%3E%3C/svg%3E">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Familjen+Grotesk:wght@400..700&family=IBM+Plex+Mono:wght@400;500&display=swap" rel="stylesheet">
+<style>
+/* Dark palette blue-black-cornflower and the Familjen Grotesk + IBM Plex Mono
+   pairing, dealt by the taste skill for a fintech tool. Radius "sharp".
+   Chart series: the dataviz skill's dark slots 1 (blue) and 2 (orange),
+   validated on --p-panel (CVD and contrast checks pass). */
+:root {
+  color-scheme: dark;
+  --p-bg: #0a0d14; --p-panel: #131824; --p-raise: #1c2232; --p-ink: #e9edf3; --p-muted: #8891a1;
+  --p-accent: #5ab9fc; --p-action: #5ab9fc; --p-action-ink: #0a0d14; --p-error: #ff8a80;
+  --line: rgba(233, 237, 243, .12); --line-strong: rgba(233, 237, 243, .26);
+  --grid: rgba(233, 237, 243, .07); --baseline: rgba(233, 237, 243, .24);
+  --series-in: #3987e5; --series-out: #d95926;
+  --font-text: "Familjen Grotesk", system-ui, sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --r-sm: 4px; --r-md: 6px; --r-lg: 8px;
+  --s-1: 4px; --s-2: 8px; --s-3: 12px; --s-4: 16px; --s-5: 24px; --s-6: 32px; --s-7: 48px; --s-8: 64px;
+  --gut: 80px; --btn-h: 44px; --field-h: 48px;
+}
+@media (max-width: 1023px) { :root { --gut: 40px; } }
+@media (max-width: 639px) { :root { --gut: 16px; } }
+
+*, *::before, *::after { box-sizing: border-box; }
+html, body { margin: 0; }
+body {
+  background: var(--p-bg); color: var(--p-ink);
+  font: 400 16px/1.5 var(--font-text);
+  -webkit-font-smoothing: antialiased; text-rendering: optimizeLegibility;
+}
+h1, h2, h3, p, ol, ul, dl, dd, fieldset, figure { margin: 0; }
+ol, ul { padding: 0; list-style: none; }
+.wrap { max-width: 1280px; margin: 0 auto; padding: 0 var(--gut); }
+.sr-only { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.muted { color: var(--p-muted); }
+.num { font-family: var(--font-mono); font-variant-numeric: tabular-nums; white-space: nowrap; }
+:focus-visible { outline: 2px solid var(--p-action); outline-offset: 2px; }
+
+.skip-link {
+  position: absolute; left: var(--gut); top: -100px; z-index: 20;
+  background: var(--p-ink); color: var(--p-bg); padding: var(--s-2) var(--s-4); border-radius: var(--r-sm);
+}
+.skip-link:focus { top: var(--s-3); }
+
+/* Header */
+.bar { background: var(--p-bg); border-bottom: 1px solid var(--line); }
+.bar .wrap { display: flex; align-items: center; justify-content: space-between; gap: var(--s-5); height: 72px; }
+.brand { display: inline-flex; align-items: center; gap: 10px; color: inherit; text-decoration: none; font-size: 20px; font-weight: 500; letter-spacing: -0.01em; }
+.mark { width: 24px; height: 24px; border-radius: var(--r-sm); background: var(--p-ink); display: grid; place-items: center; }
+.mark::after { content: ""; width: 11px; height: 11px; border-radius: 50%; border: 2.5px solid var(--p-bg); }
+.link { color: var(--p-ink); text-decoration: underline; text-decoration-color: var(--line-strong); text-underline-offset: 4px; transition: text-decoration-color .15s; font-weight: 500; font-size: 15px; }
+.link:hover { text-decoration-color: currentColor; }
+
+/* Buttons: one pair, 44px, step on hover, press on click. */
+.btn {
+  display: inline-flex; align-items: center; justify-content: center; gap: var(--s-2);
+  height: var(--btn-h); padding: 0 var(--s-5); border-radius: var(--r-sm);
+  font: 500 16px/1 var(--font-text); text-decoration: none; cursor: pointer;
+  border: 1px solid transparent; transition: transform .12s ease, background-color .15s, border-color .15s;
+  white-space: nowrap; flex: none;
+}
+.btn:hover { transform: translateY(-1px); }
+.btn:active { transform: translateY(0) scale(.98); }
+.btn--primary { background: var(--p-action); color: var(--p-action-ink); }
+.btn--primary:hover { background: #7cc8fd; }
+.btn--secondary { background: transparent; color: var(--p-ink); border-color: var(--line-strong); }
+.btn--secondary:hover { border-color: var(--p-ink); background: var(--p-raise); }
+.btn--icon { width: var(--btn-h); padding: 0; }
+.btn--sm { height: 36px; padding: 0 var(--s-4); font-size: 15px; }
+.btn svg { width: 18px; height: 18px; }
+
+/* Month head */
+main { padding: var(--s-7) 0 var(--s-8); }
+.head { display: flex; flex-wrap: wrap; align-items: flex-end; justify-content: space-between; gap: var(--s-5); margin-bottom: var(--s-6); }
+.head h1 { font-size: clamp(32px, 2.2vw + 18px, 44px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; }
+.head p { margin-top: var(--s-2); }
+.pick { display: flex; align-items: flex-end; gap: var(--s-2); }
+.pick .field { margin: 0; }
+.pick input { width: 180px; }
+
+/* Banner */
+.notice { border: 1px solid var(--line); border-left: 4px solid var(--p-accent); background: var(--p-panel); border-radius: var(--r-md); padding: var(--s-4) var(--s-5); margin-bottom: var(--s-6); }
+.notice--error { border-left-color: var(--p-error); }
+.notice ul { margin-top: var(--s-2); display: grid; gap: var(--s-1); }
+.notice li { font-family: var(--font-mono); font-size: 14px; }
+
+/* Stat tiles: big numbers in proportional figures. */
+.stats { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: var(--s-5); margin-bottom: var(--s-7); }
+.stat { background: var(--p-panel); border: 1px solid var(--line); border-radius: var(--r-lg); padding: var(--s-5); }
+.stat dt { display: flex; align-items: center; gap: var(--s-2); font-size: 13px; font-weight: 500; color: var(--p-muted); }
+.stat dd { margin-top: var(--s-2); font-size: clamp(24px, 1vw + 16px, 32px); font-weight: 500; letter-spacing: -0.02em; white-space: nowrap; }
+.key { display: inline-block; width: 10px; height: 10px; border-radius: 2px; flex: none; }
+.key--in { background: var(--series-in); }
+.key--out { background: var(--series-out); }
+
+/* Layout: the month on the left, the forms on the right. */
+.layout { display: grid; grid-template-columns: minmax(0, 1fr) 360px; gap: var(--s-7); align-items: start; }
+.col { display: grid; gap: var(--s-7); min-width: 0; }
+.col > * { min-width: 0; }
+.panel h2 { font-size: 22px; font-weight: 500; letter-spacing: -0.02em; line-height: 1.25; margin-bottom: var(--s-5); }
+.card { background: var(--p-panel); border: 1px solid var(--line); border-radius: var(--r-lg); }
+.empty { color: var(--p-muted); background: var(--p-panel); border: 1px dashed var(--line); border-radius: var(--r-lg); padding: var(--s-6) var(--s-5); }
+
+/* Income and spending: grouped columns, one baseline, recessive grid. */
+.chart { padding: var(--s-5) var(--s-5) var(--s-4); }
+.legend { display: flex; gap: var(--s-5); font-size: 14px; color: var(--p-muted); margin-bottom: var(--s-5); }
+.legend span { display: inline-flex; align-items: center; gap: var(--s-2); }
+.plot { position: relative; height: 220px; margin: var(--s-2) 0 36px 52px; }
+.tick { position: absolute; left: 0; right: 0; height: 0; border-top: 1px solid var(--grid); }
+.tick:first-child { border-top-color: var(--baseline); }
+.tick span { position: absolute; right: calc(100% + 10px); top: 0; transform: translateY(-50%); font: 13px/1 var(--font-mono); color: var(--p-muted); }
+.cols { position: absolute; inset: 0; display: grid; grid-template-columns: repeat(6, minmax(0, 1fr)); }
+.month { position: relative; display: flex; align-items: flex-end; justify-content: center; gap: 2px; height: 100%; border-radius: var(--r-sm) var(--r-sm) 0 0; cursor: default; }
+.month:focus-visible { outline-offset: -2px; }
+.month--sel { background: rgba(233, 237, 243, .04); }
+.month .b { display: block; width: min(24px, 32%); border-radius: 4px 4px 0 0; transition: filter .12s; }
+.month .b--in { background: var(--series-in); }
+.month .b--out { background: var(--series-out); }
+.month:hover .b, .month:focus-visible .b { filter: brightness(1.2); }
+.month__label { position: absolute; top: calc(100% + 10px); left: 0; right: 0; text-align: center; font-size: 13px; color: var(--p-muted); }
+.month--sel .month__label { color: var(--p-ink); font-weight: 500; }
+.tip {
+  position: absolute; top: 0; left: 50%; transform: translate(-50%, -8px); z-index: 2;
+  background: var(--p-raise); border: 1px solid var(--line-strong); border-radius: var(--r-md);
+  padding: var(--s-2) var(--s-3); font-size: 13px; white-space: nowrap;
+  opacity: 0; pointer-events: none; transition: opacity .12s;
+}
+.month:first-child .tip { left: 0; transform: translateY(-8px); }
+.month:last-child .tip { left: auto; right: 0; transform: translateY(-8px); }
+.month:hover .tip, .month:focus .tip { opacity: 1; } /* :focus, not :focus-visible: a tap on a phone shows it too */
+.tip p { color: var(--p-muted); margin-bottom: var(--s-1); }
+.tip span { display: flex; align-items: center; gap: var(--s-2); }
+.tip b { font-weight: 500; font-family: var(--font-mono); color: var(--p-ink); }
+.tip i { display: inline-block; width: 12px; height: 2px; }
+.tip .k-in { background: var(--series-in); }
+.tip .k-out { background: var(--series-out); }
+.table-view { margin-top: var(--s-2); border-top: 1px solid var(--line); padding-top: var(--s-3); }
+.table-view summary { cursor: pointer; font-size: 14px; font-weight: 500; color: var(--p-muted); width: fit-content; }
+.table-view summary:hover { color: var(--p-ink); }
+.table-view table { width: 100%; border-collapse: collapse; margin-top: var(--s-3); font-size: 14px; }
+.table-view th, .table-view td { padding: var(--s-2) 0; border-bottom: 1px solid var(--line); text-align: right; }
+.table-view th:first-child, .table-view td:first-child { text-align: left; }
+.table-view th { font-weight: 500; color: var(--p-muted); font-size: 13px; }
+
+/* Spending by category: ranked bars, one hue (spending), one baseline. */
+.cats { padding: var(--s-2) var(--s-5); }
+.cat { display: grid; grid-template-columns: minmax(96px, 180px) minmax(0, 1fr) 144px 64px; align-items: center; gap: var(--s-4); min-height: 48px; border-bottom: 1px solid var(--line); }
+.cat:last-child { border-bottom: 0; }
+.cat__bar { height: 12px; border-left: 1px solid var(--baseline); }
+.cat__bar span { display: block; height: 100%; background: var(--series-out); border-radius: 0 4px 4px 0; }
+.cat .num { text-align: right; }
+.cat__pct { color: var(--p-muted); }
+
+/* Transactions */
+.tx { width: 100%; border-collapse: collapse; overflow: hidden; }
+.tx th { font-size: 13px; font-weight: 500; color: var(--p-muted); text-align: left; padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); }
+.tx td { padding: var(--s-3) var(--s-4); border-bottom: 1px solid var(--line); vertical-align: middle; }
+.tx tbody tr:hover { background: rgba(233, 237, 243, .03); }
+.tx tr:last-child td { border-bottom: 0; }
+.tx .r { text-align: right; }
+.tx__date { color: var(--p-muted); white-space: nowrap; font-size: 15px; }
+.tx__desc { display: block; overflow-wrap: anywhere; }
+.tx__cp { display: block; font-size: 14px; color: var(--p-muted); }
+.tx__cat { display: flex; align-items: center; gap: var(--s-2); }
+.tx__cat select { height: 36px; min-width: 150px; font-size: 15px; }
+.tag { display: inline-block; margin-top: var(--s-1); font-size: 13px; font-weight: 500; color: var(--p-muted); }
+.tag--ai { color: var(--p-accent); }
+
+/* Forms */
+.form { padding: var(--s-5); display: grid; gap: var(--s-4); }
+.form .hint { color: var(--p-muted); font-size: 15px; }
+.field { display: grid; gap: 6px; }
+.field label, .field legend { font-size: 14px; font-weight: 500; padding: 0; }
+.field__error { color: var(--p-error); font-size: 14px; }
+.pair { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-3); }
+fieldset { border: 0; padding: 0; min-width: 0; }
+input, select {
+  width: 100%; height: var(--field-h); padding: 0 var(--s-3);
+  font: 400 16px/1.2 var(--font-text); color: var(--p-ink);
+  background: var(--p-bg); border: 1px solid var(--line-strong); border-radius: var(--r-sm);
+}
+input[type="file"] { padding: 11px var(--s-3); height: auto; }
+input:hover, select:hover { border-color: var(--p-ink); }
+[aria-invalid="true"] { border-color: var(--p-error); }
+.kind { display: grid; grid-template-columns: 1fr 1fr; border: 1px solid var(--line-strong); border-radius: var(--r-sm); overflow: hidden; }
+.kind input { position: absolute; opacity: 0; width: 1px; height: 1px; }
+.kind label { display: grid; place-items: center; height: 44px; font-size: 15px; cursor: pointer; }
+.kind label + input + label { border-left: 1px solid var(--line-strong); }
+.kind input:checked + label { background: var(--p-ink); color: var(--p-bg); }
+.kind input:focus-visible + label { outline: 2px solid var(--p-action); outline-offset: -2px; }
+.form .btn { width: 100%; }
+
+footer { border-top: 1px solid var(--line); }
+footer .wrap { display: flex; flex-wrap: wrap; gap: var(--s-5); align-items: center; justify-content: space-between; min-height: 72px; font-size: 14px; color: var(--p-muted); }
+
+@media (prefers-reduced-motion: reduce) {
+  .btn, .link, .tip, .month .b { transition: none; }
+  .btn:hover, .btn:active { transform: none; }
+}
+@media (max-width: 1199px) {
+  .layout { grid-template-columns: minmax(0, 1fr); }
+  .aside { display: grid; grid-template-columns: 1fr 1fr; gap: var(--s-5); align-items: start; }
+}
+@media (max-width: 767px) {
+  .aside { grid-template-columns: minmax(0, 1fr); }
+  .stats { grid-template-columns: minmax(0, 1fr); gap: var(--s-3); }
+  .stat { padding: var(--s-4) var(--s-5); }
+  .stat dd { margin-top: var(--s-1); }
+  .chart { padding: var(--s-4); }
+  .plot { height: 180px; margin-left: 44px; }
+  .cat { grid-template-columns: minmax(0, 1fr) auto; row-gap: var(--s-2); padding: var(--s-3) 0; }
+  .cat__bar { grid-column: 1 / -1; grid-row: 2; }
+  .cat__pct { display: none; }
+  .tx thead { display: none; }
+  .tx, .tx tbody, .tx tr, .tx td { display: block; }
+  .tx tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); padding: var(--s-4); border-bottom: 1px solid var(--line); }
+  .tx tr:last-child { border-bottom: 0; }
+  .tx td { padding: 0; border: 0; }
+  .tx td.tx__date { grid-column: 1; grid-row: 1; }
+  .tx td.r { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
+  .tx td.tx__main { grid-column: 1; }
+  .tx td.tx__pick { grid-column: 1 / -1; margin-top: var(--s-2); }
+  .tx__cat select { flex: 1; min-width: 0; height: 44px; }
+  .tx__cat .btn { height: 44px; }
+  .pick { width: 100%; flex-wrap: wrap; }
+  .pick .field { flex: 1 1 0; min-width: 0; }
+  .pick input { width: 100%; }
+  .pick button[type="submit"] { order: 4; flex-basis: 100%; }
+}
+</style>
+</head>
+<body>
+<header class="bar">
+  <div class="wrap">
+    <a class="skip-link" href="#top">Chuyển tới nội dung</a>
+    <a class="brand" href="/ui"><span class="mark" aria-hidden="true"></span>finance-api</a>
+    <nav aria-label="Liên kết">
+      <a class="link" href="/swagger/index.html">Tài liệu API</a>
+    </nav>
+  </div>
+</header>
+
+<main id="top">
+  <div class="wrap">
+    <div class="head">
+      <div>
+        <h1>{{monthOf .Month}}</h1>
+        <p class="muted">{{len .Rows}} giao dịch trong tháng</p>
+      </div>
+      <form class="pick" method="get" action="/ui">
+        <a class="btn btn--secondary btn--icon" href="/ui?month={{.Prev}}" aria-label="Tháng trước">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M15 6l-6 6 6 6"/></svg>
+        </a>
+        <div class="field">
+          <label for="month">Tháng</label>
+          <input id="month" type="month" name="month" value="{{.MonthValue}}">
+        </div>
+        <button class="btn btn--secondary" type="submit">Xem tháng</button>
+        <a class="btn btn--secondary btn--icon" href="/ui?month={{.Next}}" aria-label="Tháng sau">
+          <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" aria-hidden="true"><path d="M9 6l6 6-6 6"/></svg>
+        </a>
+      </form>
+    </div>
+
+    {{with .Notice}}{{if .Text}}
+    <div class="notice{{if .Error}} notice--error{{end}}" role="{{if .Error}}alert{{else}}status{{end}}">
+      <p>{{.Text}}</p>
+      {{with .Import}}{{if .Errors}}<ul>{{range .Errors}}<li>Dòng {{.Line}}: {{.Message}}</li>{{end}}</ul>{{end}}{{end}}
+    </div>
+    {{end}}{{end}}
+
+    <dl class="stats">
+      <div class="stat"><dt><span class="key key--in" aria-hidden="true"></span>Thu</dt><dd>{{vnd .Income}}</dd></div>
+      <div class="stat"><dt><span class="key key--out" aria-hidden="true"></span>Chi</dt><dd>{{vnd .Expense}}</dd></div>
+      <div class="stat"><dt>Chênh lệch</dt><dd>{{vnd .Net}}</dd></div>
+    </dl>
+
+    <div class="layout">
+      <div class="col">
+        <section class="panel" aria-labelledby="trend-title">
+          <h2 id="trend-title">Thu và chi 6 tháng gần nhất</h2>
+          {{with .Trend}}
+          {{if .Empty}}
+          <p class="empty">Chưa có khoản thu hay chi nào trong 6 tháng này.</p>
+          {{else}}
+          <figure class="card chart">
+            <div class="legend" aria-hidden="true">
+              <span><i class="key key--in"></i>Thu</span>
+              <span><i class="key key--out"></i>Chi</span>
+            </div>
+            <div class="plot">
+              <div aria-hidden="true">
+                {{range .Ticks}}<div class="tick" style="bottom: {{.Pos}}%"><span>{{.Label}}</span></div>{{end}}
+              </div>
+              <ol class="cols">
+                {{range .Months}}
+                <li class="month{{if .Selected}} month--sel{{end}}" tabindex="0" aria-label="{{monthOf .Month}}: thu {{vnd .Income}}, chi {{vnd .Expense}}">
+                  <span class="b b--in" style="height: {{.IncomePct}}%"></span>
+                  <span class="b b--out" style="height: {{.ExpensePct}}%"></span>
+                  <span class="month__label" aria-hidden="true">{{monShort .Month}}</span>
+                  <div class="tip" aria-hidden="true">
+                    <p>{{monthOf .Month}}</p>
+                    <span><i class="k-in"></i><b>{{vnd .Income}}</b> thu</span>
+                    <span><i class="k-out"></i><b>{{vnd .Expense}}</b> chi</span>
+                  </div>
+                </li>
+                {{end}}
+              </ol>
+            </div>
+            <details class="table-view">
+              <summary>Xem dạng bảng</summary>
+              <table>
+                <thead><tr><th scope="col">Tháng</th><th scope="col">Thu</th><th scope="col">Chi</th></tr></thead>
+                <tbody>
+                  {{range .Months}}<tr><td>{{monthOf .Month}}</td><td class="num">{{vnd .Income}}</td><td class="num">{{vnd .Expense}}</td></tr>{{end}}
+                </tbody>
+              </table>
+            </details>
+          </figure>
+          {{end}}
+          {{end}}
+        </section>
+
+        <section class="panel" aria-labelledby="cat-title">
+          <h2 id="cat-title">Chi theo danh mục</h2>
+          {{if .ByCategory}}
+          <ol class="card cats">
+            {{range .ByCategory}}
+            <li class="cat">
+              <span>{{.Name}}</span>
+              <span class="cat__bar" aria-hidden="true"><span style="width: {{.Width}}%"></span></span>
+              <span class="num">{{vnd .Expense}}</span>
+              <span class="num cat__pct">{{pct .Percent}}</span>
+            </li>
+            {{end}}
+          </ol>
+          {{else}}
+          <p class="empty">Chưa có khoản chi nào trong {{monthIn .Month}}.</p>
+          {{end}}
+        </section>
+
+        <section class="panel" aria-labelledby="tx-title">
+          <h2 id="tx-title">Giao dịch</h2>
+          {{if .Rows}}
+          <div class="card">
+          <table class="tx">
+            <thead>
+              <tr><th scope="col">Ngày</th><th scope="col">Mô tả</th><th scope="col">Danh mục</th><th scope="col" class="r">Số tiền</th></tr>
+            </thead>
+            <tbody>
+              {{range .Rows}}{{$row := .}}
+              <tr>
+                <td class="tx__date">{{day .OccurredAt}}</td>
+                <td class="tx__main">
+                  <span class="tx__desc">{{.Description}}</span>
+                  {{with .Counterparty}}<span class="tx__cp">{{.}}</span>{{end}}
+                </td>
+                <td class="tx__pick">
+                  <form class="tx__cat" method="post" action="/ui/transactions/{{.ID}}/category">
+                    <input type="hidden" name="month" value="{{$.MonthValue}}">
+                    <label class="sr-only" for="cat-{{.ID}}">Danh mục của {{.Description}}</label>
+                    <select id="cat-{{.ID}}" name="category" required>
+                      {{if not .CategoryCode}}<option value="" selected disabled>Chưa phân loại</option>{{end}}
+                      {{range $.Categories}}<option value="{{.Code}}"{{if eq .Code $row.CategoryCode}} selected{{end}}>{{.Name}}</option>{{end}}
+                    </select>
+                    <button class="btn btn--secondary btn--sm" type="submit">Lưu</button>
+                  </form>
+                  {{if .UserCorrected}}<span class="tag">Bạn đã sửa</span>{{else if .AIConfidence}}<span class="tag tag--ai">AI gợi ý, chắc {{.AIConfidence}}%</span>{{end}}
+                </td>
+                <td class="r num">{{if gt .Amount 0}}+{{end}}{{vnd .Amount}}</td>
+              </tr>
+              {{end}}
+            </tbody>
+          </table>
+          </div>
+          {{else}}
+          <p class="empty">Chưa có giao dịch nào trong {{monthIn .Month}}. Hãy nhập sao kê hoặc thêm tay.</p>
+          {{end}}
+        </section>
+      </div>
+
+      <div class="col aside">
+        <section class="panel" aria-labelledby="imp-title">
+          <h2 id="imp-title">Nhập sao kê</h2>
+          <form class="card form" method="post" action="/ui/imports" enctype="multipart/form-data">
+            <p class="hint">File sao kê CSV hoặc Excel từ ngân hàng, tối đa 5 MB. Dòng đã nhập trước đó sẽ được bỏ qua.</p>
+            <input type="hidden" name="month" value="{{.MonthValue}}">
+            <div class="field">
+              <label for="file">File sao kê</label>
+              <input id="file" type="file" name="file" accept=".csv,.xlsx" required>
+            </div>
+            <button class="btn btn--primary" type="submit">Nhập sao kê</button>
+          </form>
+        </section>
+
+        <section class="panel" aria-labelledby="add-title">
+          <h2 id="add-title">Thêm giao dịch</h2>
+          {{with .Add}}
+          <form class="card form" method="post" action="/ui/transactions">
+            <input type="hidden" name="month" value="{{$.MonthValue}}">
+            <fieldset class="field">
+              <legend>Loại</legend>
+              <div class="kind">
+                <input id="kind-expense" type="radio" name="kind" value="expense"{{if ne .Kind "income"}} checked{{end}}>
+                <label for="kind-expense">Chi</label>
+                <input id="kind-income" type="radio" name="kind" value="income"{{if eq .Kind "income"}} checked{{end}}>
+                <label for="kind-income">Thu</label>
+              </div>
+              {{with index .Errors "kind"}}<p class="field__error">{{.}}</p>{{end}}
+            </fieldset>
+            <div class="pair">
+              <div class="field">
+                <label for="occurred_at">Ngày</label>
+                <input id="occurred_at" type="date" name="occurred_at" value="{{.OccurredAt}}" required{{with index .Errors "occurred_at"}} aria-invalid="true" aria-describedby="occurred_at-error"{{end}}>
+                {{with index .Errors "occurred_at"}}<p class="field__error" id="occurred_at-error">{{.}}</p>{{end}}
+              </div>
+              <div class="field">
+                <label for="amount">Số tiền (đồng)</label>
+                <input id="amount" name="amount" inputmode="numeric" autocomplete="off" value="{{.Amount}}" required{{with index .Errors "amount"}} aria-invalid="true" aria-describedby="amount-error"{{end}}>
+                {{with index .Errors "amount"}}<p class="field__error" id="amount-error">{{.}}</p>{{end}}
+              </div>
+            </div>
+            <div class="field">
+              <label for="description">Mô tả</label>
+              <input id="description" name="description" autocomplete="off" value="{{.Description}}" required{{with index .Errors "description"}} aria-invalid="true" aria-describedby="description-error"{{end}}>
+              {{with index .Errors "description"}}<p class="field__error" id="description-error">{{.}}</p>{{end}}
+            </div>
+            <div class="field">
+              <label for="counterparty">Trả cho hoặc nhận từ (không bắt buộc)</label>
+              <input id="counterparty" name="counterparty" autocomplete="off" value="{{.Counterparty}}">
+            </div>
+            <div class="field">
+              <label for="category">Danh mục</label>
+              {{$picked := .Category}}
+              <select id="category" name="category"{{with index .Errors "category"}} aria-invalid="true" aria-describedby="category-error"{{end}}>
+                <option value="">Để app tự phân loại</option>
+                {{range $.Categories}}<option value="{{.Code}}"{{if eq .Code $picked}} selected{{end}}>{{.Name}}</option>{{end}}
+              </select>
+              {{with index .Errors "category"}}<p class="field__error" id="category-error">{{.}}</p>{{end}}
+            </div>
+            <button class="btn btn--secondary" type="submit">Thêm giao dịch</button>
+          </form>
+          {{end}}
+        </section>
+      </div>
+    </div>
+  </div>
+</main>
+
+<footer>
+  <div class="wrap">
+    <span>finance-api: thu chi từ sao kê ngân hàng của bạn</span>
+    <span><a class="link" href="/swagger/index.html">Tài liệu API</a> · <a class="link" href="/health">Trạng thái hệ thống</a></span>
+  </div>
+</footer>
+</body>
+</html>

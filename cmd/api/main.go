@@ -73,6 +73,8 @@ func run() error {
 	// Wiring: repository -> service -> handler -> router.
 	queries := repository.New(db)
 	txService := service.NewTransactionService(queries, inTx(db), newCategorizer(cfg, queries))
+	importService := service.NewImportService(txService)
+	statsService := service.NewStatsService(queries)
 
 	var wg sync.WaitGroup
 	summaryJob := job.NewMonthlySummaryJob(service.NewSummaryService(summaryTx(db)), cfg.SummaryInterval)
@@ -83,8 +85,9 @@ func run() error {
 		Handler: newRouter(
 			handler.NewHealthHandler(db),
 			handler.NewTransactionHandler(txService),
-			handler.NewImportHandler(service.NewImportService(txService)),
-			handler.NewStatsHandler(service.NewStatsService(queries)),
+			handler.NewImportHandler(importService),
+			handler.NewStatsHandler(statsService),
+			handler.NewWebHandler(txService, statsService, importService),
 		),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
