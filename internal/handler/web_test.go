@@ -26,8 +26,8 @@ type webTx struct {
 	cats    []service.Category
 	err     error
 	created *service.CreateTransactionInput
-	updated string
-	note    string // note sent with the category picker
+	saved   []string // one "id code note" per row saved, in order
+	failIDs map[int64]error
 }
 
 func (f *webTx) Create(_ context.Context, in service.CreateTransactionInput) (service.Transaction, error) {
@@ -46,7 +46,10 @@ func (f *webTx) UpdateCategory(_ context.Context, id int64, code, note string) (
 	if f.err != nil {
 		return service.Transaction{}, f.err
 	}
-	f.updated, f.note = code, note
+	if err := f.failIDs[id]; err != nil {
+		return service.Transaction{}, err
+	}
+	f.saved = append(f.saved, fmt.Sprintf("%d %s %s", id, code, note))
 	return service.Transaction{ID: id}, nil
 }
 
@@ -102,7 +105,7 @@ func newWebRouter(tx *webTx, stats webStats) *gin.Engine {
 	r.GET("/ui/transactions", h.Transactions)
 	r.GET("/ui/import", h.ImportPage)
 	r.POST("/ui/transactions", h.Create)
-	r.POST("/ui/transactions/:id/category", h.UpdateCategory)
+	r.POST("/ui/transactions/save", h.SaveRows)
 	r.POST("/ui/imports", h.Import)
 	return r
 }
@@ -149,15 +152,30 @@ const nbsp = string(rune(0xa0)) // between an amount and ₫
 func TestWebHandler(t *testing.T) {
 	validAdd := url.Values{"month": {"2026-11"}, "kind": {"expense"}, "occurred_at": {"2026-11-20"}, "amount": {"45.000"}, "description": {"Phở"}}
 
+	// table is what the transactions form sends when nothing was changed,
+	// with extra on top: row 1 in food without a note, row 2 uncategorized
+	// (its disabled option sends no category) with a note.
+	table := func(extra url.Values) url.Values {
+		v := url.Values{"month": {"2026-11"}, "id": {"1", "2"},
+			"category-1": {"food"}, "orig-category-1": {"food"}, "note-1": {""}, "orig-note-1": {""},
+			"orig-category-2": {""}, "note-2": {"quà sinh nhật"}, "orig-note-2": {"quà sinh nhật"}}
+		for k, vs := range extra {
+			v[k] = vs
+		}
+		return v
+	}
+
 	tests := []struct {
 		name         string
 		svcErr       error
+		failIDs      map[int64]error // UpdateCategory fails for these rows only
 		statsErr     error
 		req          func(t *testing.T) *http.Request
 		wantStatus   int
 		wantLocation string
 		want         []string // all must appear in the body
 		notWant      []string
+		wantSaved    string // rows saved, "id code note" joined by "|"
 		check        func(t *testing.T, tx *webTx)
 	}{
 		// Overview
@@ -338,69 +356,111 @@ func TestWebHandler(t *testing.T) {
 			want:       []string{`id="note-error"`, "Ghi chú dài tối đa 255 ký tự.", `value="x"`},
 		},
 
-		// Category picker
+		// The transactions table: one form, saved one row or all changed rows
 		{
 			name:       "every row has a note field, prefilled, and keeps the full description in a title",
 			req:        get("/ui/transactions?month=2026-11"),
 			wantStatus: http.StatusOK,
-			want: []string{`title="CIRCLE K Q1"`, `id="note-2" name="note" maxlength="255" autocomplete="off" placeholder="Ghi chú: chi vào việc gì" value="quà sinh nhật" form="row-2"`,
-				`id="note-1" name="note" maxlength="255" autocomplete="off" placeholder="Ghi chú: chi vào việc gì" value="" form="row-1"`},
+			want: []string{`title="CIRCLE K Q1"`, `id="note-2" name="note-2" maxlength="255" autocomplete="off" placeholder="Ghi chú: chi vào việc gì" value="quà sinh nhật" form="bulk"`,
+				`id="note-1" name="note-1" maxlength="255" autocomplete="off" placeholder="Ghi chú: chi vào việc gì" value="" form="bulk"`},
 		},
 		{
-			name:       "the row's fields join the form in the Action column",
+			name:       "the table is one form with a save-all button",
 			req:        get("/ui/transactions?month=2026-11"),
 			wantStatus: http.StatusOK,
-			want: []string{`<th scope="col">Mô tả</th><th scope="col" class="r">Số tiền</th><th scope="col">Danh mục</th><th scope="col">Ghi chú</th><th scope="col">Action</th></tr>`,
-				`<select id="cat-1" name="category" required form="row-1">`,
-				`<form id="row-1" method="post" action="/ui/transactions/1/category">`},
+			want: []string{`<main class="page page--transactions"`,
+				`<th scope="col">Mô tả</th><th scope="col" class="r">Số tiền</th><th scope="col">Danh mục</th><th scope="col">Ghi chú</th><th scope="col">Action</th></tr>`,
+				`<form id="bulk" class="tx-bar" method="post" action="/ui/transactions/save">`, "Lưu tất cả</button>",
+				`<select id="cat-1" name="category-1" form="bulk">`, `<input type="hidden" name="id" value="1" form="bulk">`,
+				`<input type="hidden" name="orig-category-1" value="food" form="bulk">`, `<input type="hidden" name="orig-note-2" value="quà sinh nhật" form="bulk">`,
+				`form="bulk" name="only" value="1">Lưu</button>`},
 		},
 		{
-			name: "save a note with the category",
+			name:       "saved notice after redirect",
+			req:        get("/ui/transactions?month=2026-11&done=saved"),
+			wantStatus: http.StatusOK,
+			want:       []string{"Đã lưu các dòng đã sửa."},
+		},
+		{
+			name: "Lưu on a row saves only that row",
 			req: func(*testing.T) *http.Request {
-				return formRequest("/ui/transactions/2/category", url.Values{"month": {"2026-11"}, "category": {"move"}, "note": {"học phí"}})
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"2"}, "category-2": {"move"}, "note-2": {"học phí"}}))
 			},
 			wantStatus:   http.StatusSeeOther,
 			wantLocation: "/ui/transactions?done=corrected&month=2026-11",
-			check: func(t *testing.T, tx *webTx) {
-				if tx.updated != "move" || tx.note != "học phí" {
-					t.Errorf("updated = %q with note %q, want move with học phí", tx.updated, tx.note)
-				}
-			},
+			wantSaved:    "2 move học phí",
 		},
 		{
-			name: "correct a category",
+			name: "Lưu on a row goes back to the filtered list",
 			req: func(*testing.T) *http.Request {
-				return formRequest("/ui/transactions/1/category", url.Values{"month": {"2026-11"}, "category": {"move"}})
-			},
-			wantStatus:   http.StatusSeeOther,
-			wantLocation: "/ui/transactions?done=corrected&month=2026-11",
-			check: func(t *testing.T, tx *webTx) {
-				if tx.updated != "move" {
-					t.Errorf("updated = %q, want move", tx.updated)
-				}
-			},
-		},
-		{
-			name: "correct a category goes back to the filtered list",
-			req: func(*testing.T) *http.Request {
-				return formRequest("/ui/transactions/1/category", url.Values{"month": {"2026-11"}, "category": {"move"}, "filter": {"food"}})
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"1"}, "filter": {"food"}}))
 			},
 			wantStatus:   http.StatusSeeOther,
 			wantLocation: "/ui/transactions?category=food&done=corrected&month=2026-11",
+			wantSaved:    "1 food ",
 		},
 		{
-			name:   "correct an unknown transaction",
+			name: "Lưu on a row that has no category yet",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"2"}}))
+			},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Hãy chọn danh mục trước khi lưu."},
+		},
+		{
+			name:   "Lưu on an unknown row",
 			svcErr: service.ErrNotFound,
 			req: func(*testing.T) *http.Request {
-				return formRequest("/ui/transactions/999/category", url.Values{"category": {"move"}})
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"1"}}))
 			},
 			wantStatus: http.StatusNotFound,
 			want:       []string{"Không tìm thấy giao dịch này.", current("/ui/transactions?month=2026-11")},
 		},
 		{
-			name: "correct with a bad id",
+			name: "Lưu with a bad id",
 			req: func(*testing.T) *http.Request {
-				return formRequest("/ui/transactions/abc/category", url.Values{"category": {"move"}})
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"abc"}}))
+			},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Mã giao dịch phải là số nguyên dương."},
+		},
+		{
+			name: "Lưu tất cả saves only the rows that changed",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"category-1": {"move"}, "note-1": {"ăn trưa"}}))
+			},
+			wantStatus:   http.StatusSeeOther,
+			wantLocation: "/ui/transactions?done=saved&month=2026-11",
+			wantSaved:    "1 move ăn trưa",
+		},
+		{
+			name:         "Lưu tất cả with nothing changed",
+			req:          func(*testing.T) *http.Request { return formRequest("/ui/transactions/save", table(nil)) },
+			wantStatus:   http.StatusSeeOther,
+			wantLocation: "/ui/transactions?done=nochange&month=2026-11",
+		},
+		{
+			name:    "Lưu tất cả lists the rows it could not save and keeps the others",
+			failIDs: map[int64]error{1: service.ErrUnknownCategory},
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"category-1": {"move"}, "category-2": {"move"}}))
+			},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Đã lưu 1 dòng, 1 dòng chưa lưu được:", "<li>02/11 CIRCLE K Q1: Không có danh mục này.</li>"},
+			wantSaved:  "2 move quà sinh nhật",
+		},
+		{
+			name: "Lưu tất cả with a changed row that has no category",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"note-2": {"học phí"}}))
+			},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Đã lưu 0 dòng, 1 dòng chưa lưu được:", "<li>05/11 &lt;script&gt;alert(1)&lt;/script&gt;: Hãy chọn danh mục trước khi lưu.</li>"},
+		},
+		{
+			name: "Lưu tất cả with a bad id saves nothing",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"id": {"1", "abc"}, "category-1": {"move"}}))
 			},
 			wantStatus: http.StatusBadRequest,
 			want:       []string{"Mã giao dịch phải là số nguyên dương."},
@@ -447,7 +507,7 @@ func TestWebHandler(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tx := sampleWebTx()
-			tx.err = tt.svcErr
+			tx.err, tx.failIDs = tt.svcErr, tt.failIDs
 			r := newWebRouter(tx, webStats{err: tt.statsErr})
 			w := httptest.NewRecorder()
 
@@ -468,6 +528,9 @@ func TestWebHandler(t *testing.T) {
 				if strings.Contains(w.Body.String(), s) {
 					t.Errorf("body contains %q", s)
 				}
+			}
+			if got := strings.Join(tx.saved, "|"); got != tt.wantSaved {
+				t.Errorf("saved = %q, want %q", got, tt.wantSaved)
 			}
 			if tt.check != nil {
 				tt.check(t, tx)

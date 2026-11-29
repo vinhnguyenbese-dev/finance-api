@@ -81,7 +81,13 @@ func monthInText(t time.Time) string { return "tháng " + t.Format("1/2006") }
 var doneNotices = map[string]string{
 	"added":     "Đã thêm giao dịch.",
 	"corrected": "Đã lưu danh mục. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ được xếp vào danh mục này.",
+	"saved":     "Đã lưu các dòng đã sửa. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ theo danh mục bạn chọn.",
+	"nochange":  "Không có dòng nào thay đổi để lưu.",
 }
+
+// errPickCategory: a row of the transactions table was saved without a
+// category (it is still "Chưa phân loại"). Saving needs one.
+var errPickCategory = errors.New("pick a category before saving")
 
 // webMessage is the Vietnamese text the page shows for a service error. The
 // JSON API keeps the English err.Error(); the status still comes from
@@ -112,6 +118,9 @@ func webMessage(err error) string {
 
 // webError gives the status and the Vietnamese message for a service error.
 func webError(c *gin.Context, err error) (int, string) {
+	if errors.Is(err, errPickCategory) {
+		return http.StatusBadRequest, "Hãy chọn danh mục trước khi lưu."
+	}
 	status, _ := errorStatus(c, err)
 	return status, webMessage(err)
 }
@@ -216,6 +225,7 @@ type notice struct {
 	Text   string
 	Error  bool
 	Import *service.ImportResult // set after an import: its row errors are listed
+	Items  []string              // more lines to list, e.g. the rows that could not be saved
 }
 
 // addForm holds what was typed in the add form, so a mistake does not lose it.
@@ -332,25 +342,122 @@ func (h *WebHandler) Create(c *gin.Context) {
 	redirectTo(c, pageTransactions, tx.OccurredAt, "added", "")
 }
 
-// UpdateCategory handles the category picker of one row
-// (POST /ui/transactions/:id/category) and goes back to the same list: the
-// form also sends the month and the category filter ("filter") shown, and
-// the row's note ("note": what the money was for).
-func (h *WebHandler) UpdateCategory(c *gin.Context) {
+// SaveRows handles the transactions table (POST /ui/transactions/save). The
+// whole table is one form, so a row's fields carry its id in their names
+// (category-12, note-12). "Lưu" on a row sends only=12 and saves that row.
+// "Lưu tất cả" sends no only and saves every row whose category or note
+// differs from what the page showed (orig-category-12, orig-note-12), so
+// rows left alone are not marked as corrected. Each row is saved like the
+// JSON PATCH: category, note, user_corrected and the learned rule. The
+// answer goes back to the same list (month and category filter).
+func (h *WebHandler) SaveRows(c *gin.Context) {
 	month := h.formMonth(c)
 	filter := c.PostForm("filter")
-	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
-	if err != nil || id <= 0 {
-		h.render(c, pageTransactions, http.StatusBadRequest, month, pageData{Filter: filter, Notice: notice{Text: "Mã giao dịch phải là số nguyên dương.", Error: true}})
+	fail := func(status int, text string, items []string) {
+		h.render(c, pageTransactions, status, month, pageData{Filter: filter, Notice: notice{Text: text, Error: true, Items: items}})
+	}
+	badID := "Mã giao dịch phải là số nguyên dương."
+
+	if only := c.PostForm("only"); only != "" {
+		id, err := strconv.ParseInt(only, 10, 64)
+		if err != nil || id <= 0 {
+			fail(http.StatusBadRequest, badID, nil)
+			return
+		}
+		if err := h.saveRow(c, id); err != nil {
+			status, msg := webError(c, err)
+			fail(status, msg, nil)
+			return
+		}
+		redirectTo(c, pageTransactions, month, "corrected", filter)
 		return
 	}
 
-	if _, err := h.tx.UpdateCategory(c.Request.Context(), id, c.PostForm("category"), c.PostForm("note")); err != nil {
-		status, msg := webError(c, err)
-		h.render(c, pageTransactions, status, month, pageData{Filter: filter, Notice: notice{Text: msg, Error: true}})
+	// Read every id first, so a bad one saves nothing.
+	var changed []int64
+	for _, raw := range c.PostFormArray("id") {
+		id, err := strconv.ParseInt(raw, 10, 64)
+		if err != nil || id <= 0 {
+			fail(http.StatusBadRequest, badID, nil)
+			return
+		}
+		if rowChanged(c, id) {
+			changed = append(changed, id)
+		}
+	}
+	if len(changed) == 0 {
+		redirectTo(c, pageTransactions, month, "nochange", filter)
 		return
 	}
-	redirectTo(c, pageTransactions, month, "corrected", filter)
+
+	status, saved := http.StatusOK, 0
+	failed := map[int64]string{}
+	for _, id := range changed {
+		if err := h.saveRow(c, id); err != nil {
+			st, msg := webError(c, err)
+			status, failed[id] = max(status, st), msg
+			continue
+		}
+		saved++
+	}
+	if len(failed) == 0 {
+		redirectTo(c, pageTransactions, month, "saved", filter)
+		return
+	}
+	text := fmt.Sprintf("Đã lưu %d dòng, %d dòng chưa lưu được:", saved, len(failed))
+	fail(status, text, h.rowLabels(c.Request.Context(), month, changed, failed))
+}
+
+// rowField names a field of row id in the transactions form: category-12.
+func rowField(name string, id int64) string {
+	return name + "-" + strconv.FormatInt(id, 10)
+}
+
+// rowChanged says whether the user changed the category or the note of row
+// id since the page was shown.
+func rowChanged(c *gin.Context, id int64) bool {
+	for _, name := range []string{"category", "note"} {
+		if c.PostForm(rowField(name, id)) != c.PostForm(rowField("orig-"+name, id)) {
+			return true
+		}
+	}
+	return false
+}
+
+// saveRow saves the category and the note sent for row id. A row still
+// "Chưa phân loại" sends no category (its option is disabled): errPickCategory.
+func (h *WebHandler) saveRow(c *gin.Context, id int64) error {
+	code := c.PostForm(rowField("category", id))
+	if code == "" {
+		return errPickCategory
+	}
+	_, err := h.tx.UpdateCategory(c.Request.Context(), id, code, c.PostForm(rowField("note", id)))
+	return err
+}
+
+// rowLabels turns the rows that failed to save into lines the user can
+// find in the table: "02/11 CIRCLE K Q1: Không có danh mục này.", in the
+// order they were sent. Without the month's list it falls back to the id.
+func (h *WebHandler) rowLabels(ctx context.Context, month time.Time, order []int64, failed map[int64]string) []string {
+	names := map[int64]string{}
+	if txs, err := h.tx.ListByMonth(ctx, month); err == nil {
+		for _, tx := range txs {
+			names[tx.ID] = tx.OccurredAt.Format("02/01") + " " + tx.Description
+		}
+	}
+	var out []string
+	for _, id := range order {
+		msg, ok := failed[id]
+		if !ok {
+			continue
+		}
+		name := names[id]
+		if name == "" {
+			name = "Giao dịch #" + strconv.FormatInt(id, 10)
+		}
+		out = append(out, name+": "+msg)
+	}
+	return out
 }
 
 // Import handles the upload form (POST /ui/imports) and shows the report,

@@ -17,6 +17,15 @@
 
 {{if .Rows}}
 <div class="card">
+{{/* The whole table is one form, "bulk": the fields of every row join it
+     through form="bulk" and carry the row id in their names. Its first
+     button, "Lưu tất cả", is also what Enter in a field presses. */}}
+<form id="bulk" class="tx-bar" method="post" action="/ui/transactions/save">
+  <input type="hidden" name="month" value="{{.MonthValue}}">
+  {{with .Filter}}<input type="hidden" name="filter" value="{{.}}">{{end}}
+  <p class="muted">Sửa danh mục hoặc ghi chú ở nhiều dòng rồi lưu một lần.</p>
+  <button class="btn btn--primary btn--sm" type="submit">Lưu tất cả</button>
+</form>
 <table class="tx">
   <colgroup><col class="tx__c-date"><col><col class="tx__c-amt"><col class="tx__c-cat"><col class="tx__c-note"><col class="tx__c-act"></colgroup>
   <thead>
@@ -24,8 +33,6 @@
   </thead>
   <tbody>
     {{range .Rows}}{{$row := .}}
-    {{/* One form per row, but its fields sit in three cells: the select and
-         the note join the form in the Action cell through form="row-ID". */}}
     <tr>
       <td class="tx__date">{{day .OccurredAt}}{{if .UserCorrected}}<span class="tag" title="Bạn đã sửa danh mục này">Đã sửa</span>{{else if .AIConfidence}}<span class="tag tag--ai" title="AI gợi ý, chắc {{.AIConfidence}}%">AI {{.AIConfidence}}%</span>{{end}}</td>
       <td class="tx__main">
@@ -35,21 +42,20 @@
       <td class="r num">{{if gt .Amount 0}}+{{end}}{{vnd .Amount}}</td>
       <td class="tx__pick">
         <label class="sr-only" for="cat-{{.ID}}">Danh mục của {{.Description}}</label>
-        <select id="cat-{{.ID}}" name="category" required form="row-{{.ID}}">
+        <select id="cat-{{.ID}}" name="category-{{.ID}}" form="bulk">
           {{if not .CategoryCode}}<option value="" selected disabled>Chưa phân loại</option>{{end}}
           {{range $.Categories}}<option value="{{.Code}}"{{if eq .Code $row.CategoryCode}} selected{{end}}>{{.Name}}</option>{{end}}
         </select>
       </td>
       <td class="tx__note">
         <label class="sr-only" for="note-{{.ID}}">Ghi chú: chi vào việc gì</label>
-        <input id="note-{{.ID}}" name="note" maxlength="255" autocomplete="off" placeholder="Ghi chú: chi vào việc gì" value="{{with .Note}}{{.}}{{end}}" form="row-{{.ID}}">
+        <input id="note-{{.ID}}" name="note-{{.ID}}" maxlength="255" autocomplete="off" placeholder="Ghi chú: chi vào việc gì" value="{{with .Note}}{{.}}{{end}}" form="bulk">
       </td>
       <td class="tx__act">
-        <form id="row-{{.ID}}" method="post" action="/ui/transactions/{{.ID}}/category">
-          <input type="hidden" name="month" value="{{$.MonthValue}}">
-          {{with $.Filter}}<input type="hidden" name="filter" value="{{.}}">{{end}}
-          <button class="btn btn--secondary btn--sm" type="submit">Lưu</button>
-        </form>
+        <input type="hidden" name="id" value="{{.ID}}" form="bulk">
+        <input type="hidden" name="orig-category-{{.ID}}" value="{{.CategoryCode}}" form="bulk">
+        <input type="hidden" name="orig-note-{{.ID}}" value="{{with .Note}}{{.}}{{end}}" form="bulk">
+        <button class="btn btn--secondary btn--sm" type="submit" form="bulk" name="only" value="{{.ID}}">Lưu</button>
       </td>
     </tr>
     {{end}}

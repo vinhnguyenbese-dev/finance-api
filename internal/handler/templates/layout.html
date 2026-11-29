@@ -78,6 +78,9 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .side__foot .link { font-size: 14px; color: var(--p-muted); width: fit-content; }
 .side__foot .link:hover { color: var(--p-ink); }
 .page { min-width: 0; padding: var(--s-7) var(--gut) var(--s-8); max-width: 1240px; }
+/* The transactions table uses the whole width: descriptions from bank
+   statements are long, and every row has a category and a note. */
+.page--transactions { max-width: none; }
 
 /* Buttons: one pair, 44px, step on hover, press on click. */
 .btn {
@@ -201,11 +204,14 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .tx tr:last-child td { border-bottom: 0; }
 .tx .r { text-align: right; }
 .tx__date { color: var(--p-muted); white-space: nowrap; font-size: 15px; }
-.tx__desc, .tx__cp { display: block; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.tx__desc, .tx__cp { display: block; overflow-wrap: anywhere; }
 .tx__cp { font-size: 14px; color: var(--p-muted); }
 .tx__pick select, .tx__note input { height: 36px; font-size: 15px; padding: 0 var(--s-2); }
 .tx__act form { margin: 0; }
 .tx__act .btn { width: 100%; padding: 0 var(--s-3); }
+/* The "Lưu tất cả" bar stays on screen while the table scrolls. */
+.tx-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-4); padding: var(--s-3) var(--s-4); background: var(--p-panel); border-bottom: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; }
+.tx-bar p { font-size: 14px; }
 .tag { display: block; font-size: 12px; font-weight: 500; color: var(--p-muted); }
 .tag--ai { color: var(--p-accent); }
 .sum { display: flex; flex-wrap: wrap; gap: var(--s-2) var(--s-5); }
@@ -293,7 +299,6 @@ input:hover, select:hover { border-color: var(--p-ink); }
   .tx td.tx__date { grid-column: 1; grid-row: 1; }
   .tx td.r { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
   .tx td.tx__main { grid-column: 1; min-width: 0; }
-  .tx__desc { white-space: normal; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
   .tx td.tx__main { grid-row: 2; }
   .tx td.tx__pick { grid-column: 1; grid-row: 3; margin-top: var(--s-2); }
   .tx td.tx__act { grid-column: 2; grid-row: 3; margin-top: var(--s-2); }
@@ -335,7 +340,7 @@ input:hover, select:hover { border-color: var(--p-ink); }
     </div>
   </aside>
 
-  <main class="page" id="top">
+  <main class="page page--{{.Page}}" id="top">
     {{template "content" .}}
   </main>
 </div>
@@ -346,6 +351,7 @@ input:hover, select:hover { border-color: var(--p-ink); }
 <div class="notice{{if .Error}} notice--error{{end}}" role="{{if .Error}}alert{{else}}status{{end}}">
   <p>{{.Text}}</p>
   {{with .Import}}{{if .Errors}}<ul>{{range .Errors}}<li>Dòng {{.Line}}: {{.Message}}</li>{{end}}</ul>{{end}}{{end}}
+  {{if .Items}}<ul>{{range .Items}}<li>{{.}}</li>{{end}}</ul>{{end}}
 </div>
 {{end}}{{end}}
 
