@@ -41,6 +41,16 @@ type categoryTotalResponse struct {
 }
 
 // Monthly handles GET /stats/monthly?from=2026-01&to=2026-11 (both months included).
+//
+// @Summary   Income, expense and net per month
+// @Tags      stats
+// @Produce   json
+// @Param     from  query     string  true  "First month, YYYY-MM"           example(2026-01)
+// @Param     to    query     string  true  "Last month (included), YYYY-MM"  example(2026-11)
+// @Success   200   {array}   monthTotalResponse
+// @Failure   400   {object}  errorResponse
+// @Failure   500   {object}  errorResponse
+// @Router    /stats/monthly [get]
 func (h *StatsHandler) Monthly(c *gin.Context) {
 	from, errFrom := time.Parse(monthLayout, c.Query("from"))
 	to, errTo := time.Parse(monthLayout, c.Query("to"))
@@ -67,6 +77,15 @@ func (h *StatsHandler) Monthly(c *gin.Context) {
 }
 
 // ByCategory handles GET /stats/categories?month=2026-11.
+//
+// @Summary   Expense per category in a month
+// @Tags      stats
+// @Produce   json
+// @Param     month  query     string  true  "Month as YYYY-MM"  example(2026-11)
+// @Success   200    {array}   categoryTotalResponse
+// @Failure   400    {object}  errorResponse
+// @Failure   500    {object}  errorResponse
+// @Router    /stats/categories [get]
 func (h *StatsHandler) ByCategory(c *gin.Context) {
 	month, err := time.Parse(monthLayout, c.Query("month"))
 	if err != nil {

@@ -28,6 +28,13 @@ func NewHealthHandler(db Pinger) *HealthHandler {
 }
 
 // Health returns 200 when the database answers a ping, 503 otherwise.
+//
+// @Summary   Health check
+// @Tags      health
+// @Produce   json
+// @Success   200  {object}  map[string]string  "status and db are up"
+// @Failure   503  {object}  map[string]string  "database is down"
+// @Router    /health [get]
 func (h *HealthHandler) Health(c *gin.Context) {
 	ctx, cancel := context.WithTimeout(c.Request.Context(), dbPingTimeout)
 	defer cancel()

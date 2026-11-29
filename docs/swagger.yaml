@@ -1,0 +1,357 @@
+basePath: /
+definitions:
+  handler.categoryResponse:
+    properties:
+      code:
+        type: string
+      id:
+        type: integer
+      name:
+        type: string
+    type: object
+  handler.categoryTotalResponse:
+    properties:
+      category_id:
+        type: integer
+      code:
+        type: string
+      expense:
+        type: integer
+      name:
+        type: string
+      percent:
+        type: number
+    type: object
+  handler.createTransactionRequest:
+    properties:
+      amount:
+        description: VND, negative = expense
+        example: -45000
+        type: integer
+      category:
+        description: category code, e.g. "food"
+        example: food
+        type: string
+      counterparty:
+        example: GRAB FOOD
+        type: string
+      description:
+        example: GRAB FOOD 12345
+        type: string
+      occurred_at:
+        description: YYYY-MM-DD
+        example: "2026-11-20"
+        type: string
+    required:
+    - amount
+    - description
+    - occurred_at
+    type: object
+  handler.errorResponse:
+    properties:
+      error:
+        type: string
+    type: object
+  handler.importResponse:
+    properties:
+      errors:
+        items:
+          $ref: '#/definitions/handler.rowErrorOutput'
+        type: array
+      imported:
+        type: integer
+      skipped:
+        type: integer
+    type: object
+  handler.monthTotalResponse:
+    properties:
+      expense:
+        type: integer
+      income:
+        type: integer
+      month:
+        description: YYYY-MM
+        type: string
+      net:
+        description: income - expense
+        type: integer
+    type: object
+  handler.rowErrorOutput:
+    properties:
+      error:
+        type: string
+      line:
+        type: integer
+    type: object
+  handler.transactionResponse:
+    properties:
+      ai_confidence:
+        description: set when the category was suggested by AI
+        type: integer
+      amount:
+        type: integer
+      category_id:
+        type: integer
+      counterparty:
+        type: string
+      description:
+        type: string
+      external_ref:
+        type: string
+      id:
+        type: integer
+      occurred_at:
+        type: string
+      source:
+        type: string
+      user_corrected:
+        type: boolean
+    type: object
+  handler.updateCategoryRequest:
+    properties:
+      category:
+        example: food
+        type: string
+    required:
+    - category
+    type: object
+info:
+  contact: {}
+  description: 'Personal expense API: record transactions, import bank statements
+    (CSV/XLSX), auto-categorize them and report monthly stats. Amounts are VND integers;
+    negative means expense.'
+  title: finance-api
+  version: "1.0"
+paths:
+  /categories:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handler.categoryResponse'
+            type: array
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: List categories
+      tags:
+      - categories
+  /health:
+    get:
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: status and db are up
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+        "503":
+          description: database is down
+          schema:
+            additionalProperties:
+              type: string
+            type: object
+      summary: Health check
+      tags:
+      - health
+  /imports:
+    post:
+      consumes:
+      - multipart/form-data
+      description: Reads a .csv or .xlsx statement (max 5 MB). Rows already imported
+        are skipped; invalid rows are reported by line number.
+      parameters:
+      - description: Statement file (.csv or .xlsx)
+        in: formData
+        name: file
+        required: true
+        type: file
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.importResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: Import a bank statement
+      tags:
+      - imports
+  /stats/categories:
+    get:
+      parameters:
+      - description: Month as YYYY-MM
+        example: 2026-11
+        in: query
+        name: month
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handler.categoryTotalResponse'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: Expense per category in a month
+      tags:
+      - stats
+  /stats/monthly:
+    get:
+      parameters:
+      - description: First month, YYYY-MM
+        example: 2026-01
+        in: query
+        name: from
+        required: true
+        type: string
+      - description: Last month (included), YYYY-MM
+        example: 2026-11
+        in: query
+        name: to
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handler.monthTotalResponse'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: Income, expense and net per month
+      tags:
+      - stats
+  /transactions:
+    get:
+      parameters:
+      - description: Month as YYYY-MM
+        example: 2026-11
+        in: query
+        name: month
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            items:
+              $ref: '#/definitions/handler.transactionResponse'
+            type: array
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: List transactions of a month
+      tags:
+      - transactions
+    post:
+      consumes:
+      - application/json
+      description: Records a manual transaction. Without a category the categorizer
+        picks one (learned rules, keywords, then AI).
+      parameters:
+      - description: New transaction
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.createTransactionRequest'
+      produces:
+      - application/json
+      responses:
+        "201":
+          description: Created
+          schema:
+            $ref: '#/definitions/handler.transactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: Create a transaction
+      tags:
+      - transactions
+  /transactions/{id}/category:
+    patch:
+      consumes:
+      - application/json
+      description: Marks the transaction as user-corrected and learns the rule "this
+        counterparty -> this category".
+      parameters:
+      - description: Transaction ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: New category code
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.updateCategoryRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.transactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: Correct the category of a transaction
+      tags:
+      - transactions
+swagger: "2.0"

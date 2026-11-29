@@ -27,6 +27,13 @@ import (
 // shutdownTimeout is how long in-flight requests get to finish after Ctrl+C / SIGTERM.
 const shutdownTimeout = 10 * time.Second
 
+// General API info for swag: `swag init -g cmd/api/main.go -o docs` reads
+// these lines and generates the docs package served at /swagger/index.html.
+//
+// @title        finance-api
+// @version      1.0
+// @description  Personal expense API: record transactions, import bank statements (CSV/XLSX), auto-categorize them and report monthly stats. Amounts are VND integers; negative means expense.
+// @BasePath     /
 func main() {
 	// JSON logs: one object per line, easy to search in Docker or a log service.
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
