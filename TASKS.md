@@ -328,7 +328,7 @@ Học Go bằng cách làm chính app này. Không có bài tập riêng: mỗi 
 
 **Xong khi:**
 - [ ] Clone sạch + tạo `.env` từ `.env.example` + `docker compose up -d` → `/health` trả 200
-- [ ] Image API dưới 50MB
+- [ ] Image API dưới 60MB (ban đầu là 50MB; nâng ở T19 vì Swagger UI thêm khoảng 14MB, image đo được 53.7MB)
 
 **Commit:** `build: add Dockerfile and full compose stack`
 
@@ -377,7 +377,7 @@ Học Go bằng cách làm chính app này. Không có bài tập riêng: mỗi 
 ## Chỉ làm nếu T01–T18 đã xong
 
 - Đề xuất theo luật đơn giản (không dùng AI): danh mục tháng này vượt trung bình 3 tháng trước quá X% → trả kèm trong `/stats`.
-- Swagger bằng `swaggo`.
+- Swagger bằng `swaggo`. *(Đã làm ở T19: `/swagger/index.html`, luôn bật cả trong Docker.)*
 - Integration test bằng `testcontainers-go`.
 
 ## Không làm trước 7/12 (giai đoạn 2)

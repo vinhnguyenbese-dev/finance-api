@@ -42,6 +42,17 @@ type rowErrorOutput struct {
 }
 
 // Import handles POST /imports with a multipart field "file" (.csv or .xlsx).
+//
+// @Summary      Import a bank statement
+// @Description  Reads a .csv or .xlsx statement (max 5 MB). Rows already imported are skipped; invalid rows are reported by line number.
+// @Tags         imports
+// @Accept       multipart/form-data
+// @Produce      json
+// @Param        file  formData  file  true  "Statement file (.csv or .xlsx)"
+// @Success      200   {object}  importResponse
+// @Failure      400   {object}  errorResponse
+// @Failure      500   {object}  errorResponse
+// @Router       /imports [post]
 func (h *ImportHandler) Import(c *gin.Context) {
 	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxImportSize+1<<20)
 	fh, err := c.FormFile("file")

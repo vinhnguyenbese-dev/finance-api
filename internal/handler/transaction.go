@@ -36,15 +36,15 @@ func NewTransactionHandler(svc TransactionService) *TransactionHandler {
 }
 
 type createTransactionRequest struct {
-	OccurredAt   string `json:"occurred_at" binding:"required"` // YYYY-MM-DD
-	Amount       int64  `json:"amount" binding:"required"`      // VND, negative = expense
-	Description  string `json:"description" binding:"required"`
-	Counterparty string `json:"counterparty"`
-	Category     string `json:"category"` // category code, e.g. "food"
+	OccurredAt   string `json:"occurred_at" binding:"required" example:"2026-11-20"` // YYYY-MM-DD
+	Amount       int64  `json:"amount" binding:"required" example:"-45000"`          // VND, negative = expense
+	Description  string `json:"description" binding:"required" example:"GRAB FOOD 12345"`
+	Counterparty string `json:"counterparty" example:"GRAB FOOD"`
+	Category     string `json:"category" example:"food"` // category code, e.g. "food"
 }
 
 type updateCategoryRequest struct {
-	Category string `json:"category" binding:"required"`
+	Category string `json:"category" binding:"required" example:"food"`
 }
 
 type transactionResponse struct {
@@ -67,6 +67,17 @@ type categoryResponse struct {
 }
 
 // Create handles POST /transactions.
+//
+// @Summary      Create a transaction
+// @Description  Records a manual transaction. Without a category the categorizer picks one (learned rules, keywords, then AI).
+// @Tags         transactions
+// @Accept       json
+// @Produce      json
+// @Param        body  body      createTransactionRequest  true  "New transaction"
+// @Success      201   {object}  transactionResponse
+// @Failure      400   {object}  errorResponse
+// @Failure      500   {object}  errorResponse
+// @Router       /transactions [post]
 func (h *TransactionHandler) Create(c *gin.Context) {
 	var req createTransactionRequest
 	if err := c.ShouldBindJSON(&req); err != nil {
@@ -95,6 +106,15 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 }
 
 // List handles GET /transactions?month=2026-11.
+//
+// @Summary   List transactions of a month
+// @Tags      transactions
+// @Produce   json
+// @Param     month  query     string  true  "Month as YYYY-MM"  example(2026-11)
+// @Success   200    {array}   transactionResponse
+// @Failure   400    {object}  errorResponse
+// @Failure   500    {object}  errorResponse
+// @Router    /transactions [get]
 func (h *TransactionHandler) List(c *gin.Context) {
 	month, err := time.Parse(monthLayout, c.Query("month"))
 	if err != nil {
@@ -115,6 +135,19 @@ func (h *TransactionHandler) List(c *gin.Context) {
 }
 
 // UpdateCategory handles PATCH /transactions/:id/category.
+//
+// @Summary      Correct the category of a transaction
+// @Description  Marks the transaction as user-corrected and learns the rule "this counterparty -> this category".
+// @Tags         transactions
+// @Accept       json
+// @Produce      json
+// @Param        id    path      int                    true  "Transaction ID"
+// @Param        body  body      updateCategoryRequest  true  "New category code"
+// @Success      200   {object}  transactionResponse
+// @Failure      400   {object}  errorResponse
+// @Failure      404   {object}  errorResponse
+// @Failure      500   {object}  errorResponse
+// @Router       /transactions/{id}/category [patch]
 func (h *TransactionHandler) UpdateCategory(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
@@ -136,6 +169,13 @@ func (h *TransactionHandler) UpdateCategory(c *gin.Context) {
 }
 
 // Categories handles GET /categories.
+//
+// @Summary   List categories
+// @Tags      categories
+// @Produce   json
+// @Success   200  {array}   categoryResponse
+// @Failure   500  {object}  errorResponse
+// @Router    /categories [get]
 func (h *TransactionHandler) Categories(c *gin.Context) {
 	cats, err := h.svc.Categories(c.Request.Context())
 	if err != nil {
