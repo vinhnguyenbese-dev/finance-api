@@ -380,6 +380,9 @@ Học Go bằng cách làm chính app này. Không có bài tập riêng: mỗi 
 - Swagger bằng `swaggo`. *(Đã làm ở T19: `/swagger/index.html`, luôn bật cả trong Docker.)*
 - Integration test bằng `testcontainers-go`.
 - Giao diện web bằng `html/template` ở `/ui`. *(Đã làm ở T20: tổng thu chi, chi theo danh mục, sửa danh mục, upload sao kê, thêm giao dịch tay.)*
+- Tag danh mục ghi trong nội dung chuyển khoản (`fd`, `mv`, ...), chạy trước luật đã học. *(Đã làm ở T21: `DefaultTags`, `categorizer.NewDefaultChain`.)*
+- Sidebar và tách `/ui` thành 3 trang: Tổng quan, Giao dịch (lọc theo danh mục), Nhập dữ liệu. *(Đã làm ở T22.)*
+- Ghi chú cho mỗi giao dịch: tiền chi vào việc gì (cột `note`, migration 000004), nhập trên trang web hoặc qua API. *(Đã làm ở T23.)*
 
 ## Không làm trước 7/12 (giai đoạn 2)
 

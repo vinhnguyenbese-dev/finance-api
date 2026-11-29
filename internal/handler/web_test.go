@@ -26,7 +26,8 @@ type webTx struct {
 	cats    []service.Category
 	err     error
 	created *service.CreateTransactionInput
-	updated string
+	saved   []string // one "id code note" per row saved, in order
+	failIDs map[int64]error
 }
 
 func (f *webTx) Create(_ context.Context, in service.CreateTransactionInput) (service.Transaction, error) {
@@ -41,11 +42,14 @@ func (f *webTx) ListByMonth(context.Context, time.Time) ([]service.Transaction, 
 	return f.rows, nil
 }
 
-func (f *webTx) UpdateCategory(_ context.Context, id int64, code string) (service.Transaction, error) {
+func (f *webTx) UpdateCategory(_ context.Context, id int64, code, note string) (service.Transaction, error) {
 	if f.err != nil {
 		return service.Transaction{}, f.err
 	}
-	f.updated = code
+	if err := f.failIDs[id]; err != nil {
+		return service.Transaction{}, err
+	}
+	f.saved = append(f.saved, fmt.Sprintf("%d %s %s", id, code, note))
 	return service.Transaction{ID: id}, nil
 }
 
@@ -79,14 +83,14 @@ func (webImport) Import(_ context.Context, _ io.Reader, format string) (service.
 }
 
 func sampleWebTx() *webTx {
-	food, ai, cp := int64(1), 62, "CIRCLE K"
+	food, ai, cp, note := int64(1), 62, "CIRCLE K", "quà sinh nhật"
 	return &webTx{
 		cats: []service.Category{{ID: 1, Code: "food", Name: "Ăn uống"}, {ID: 2, Code: "move", Name: "Di chuyển"}},
 		rows: []service.Transaction{
 			{ID: 1, OccurredAt: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC), Amount: -45_000,
 				Description: "CIRCLE K Q1", Counterparty: &cp, CategoryID: &food, AIConfidence: &ai},
 			{ID: 2, OccurredAt: time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC), Amount: 15_000_000,
-				Description: "<script>alert(1)</script>"},
+				Description: "<script>alert(1)</script>", Note: &note},
 		},
 	}
 }
@@ -97,9 +101,11 @@ func newWebRouter(tx *webTx, stats webStats) *gin.Engine {
 	h.now = func() time.Time { return time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC) }
 	r := gin.New()
 	r.Use(CrossOriginGuard())
-	r.GET("/ui", h.Index)
+	r.GET("/ui", h.Overview)
+	r.GET("/ui/transactions", h.Transactions)
+	r.GET("/ui/import", h.ImportPage)
 	r.POST("/ui/transactions", h.Create)
-	r.POST("/ui/transactions/:id/category", h.UpdateCategory)
+	r.POST("/ui/transactions/save", h.SaveRows)
 	r.POST("/ui/imports", h.Import)
 	return r
 }
@@ -132,69 +138,148 @@ func uploadRequest(t *testing.T, filename, content string) *http.Request {
 	return req
 }
 
+func get(path string) func(*testing.T) *http.Request {
+	return func(*testing.T) *http.Request { return httptest.NewRequest(http.MethodGet, path, nil) }
+}
+
+// current is how the sidebar marks the link of the page shown.
+func current(path string) string {
+	return `href="` + path + `" aria-current="page"`
+}
+
+const nbsp = string(rune(0xa0)) // between an amount and ₫
+
 func TestWebHandler(t *testing.T) {
 	validAdd := url.Values{"month": {"2026-11"}, "kind": {"expense"}, "occurred_at": {"2026-11-20"}, "amount": {"45.000"}, "description": {"Phở"}}
+
+	// table is what the transactions form sends when nothing was changed,
+	// with extra on top: row 1 in food without a note, row 2 uncategorized
+	// (its disabled option sends no category) with a note.
+	table := func(extra url.Values) url.Values {
+		v := url.Values{"month": {"2026-11"}, "id": {"1", "2"},
+			"category-1": {"food"}, "orig-category-1": {"food"}, "note-1": {""}, "orig-note-1": {""},
+			"orig-category-2": {""}, "note-2": {"quà sinh nhật"}, "orig-note-2": {"quà sinh nhật"}}
+		for k, vs := range extra {
+			v[k] = vs
+		}
+		return v
+	}
 
 	tests := []struct {
 		name         string
 		svcErr       error
+		failIDs      map[int64]error // UpdateCategory fails for these rows only
 		statsErr     error
 		req          func(t *testing.T) *http.Request
 		wantStatus   int
 		wantLocation string
 		want         []string // all must appear in the body
 		notWant      []string
+		wantSaved    string // rows saved, "id code note" joined by "|"
 		check        func(t *testing.T, tx *webTx)
 	}{
+		// Overview
 		{
-			name:       "month page",
-			req:        func(*testing.T) *http.Request { return httptest.NewRequest(http.MethodGet, "/ui?month=2026-11", nil) },
+			name:       "overview",
+			req:        get("/ui?month=2026-11"),
 			wantStatus: http.StatusOK,
-			want: []string{"Tháng 11/2026", `<html lang="vi">`, "CIRCLE K Q1", "−45.000 ₫", "+15.000.000 ₫",
-				`<option value="food" selected>Ăn uống</option>`, "AI gợi ý, chắc 62%", "02/11", "100,0%"},
+			want: []string{"<title>Tổng quan tháng 11/2026 | finance-api</title>", `<html lang="vi">`, "Tháng 11/2026",
+				current("/ui?month=2026-11"), `href="/ui/transactions?month=2026-11"`, "2 giao dịch trong tháng",
+				"15.000.000" + nbsp + "₫", "100,0%", `href="/ui/transactions?month=2026-11&category=food"`},
+			notWant: []string{"CIRCLE K Q1", `action="/ui/transactions"`},
 		},
 		{
 			name:       "income and spending chart",
-			req:        func(*testing.T) *http.Request { return httptest.NewRequest(http.MethodGet, "/ui?month=2026-11", nil) },
+			req:        get("/ui?month=2026-11"),
 			wantStatus: http.StatusOK,
 			want: []string{
-				`aria-label="Tháng 11/2026: thu 15.000.000` + " " + `₫, chi 45.000` + " " + `₫"`,
-				`aria-label="Tháng 6/2026: thu 0` + " " + `₫, chi 0` + " " + `₫"`,
+				`aria-label="Tháng 11/2026: thu 15.000.000` + nbsp + `₫, chi 45.000` + nbsp + `₫"`,
+				`aria-label="Tháng 6/2026: thu 0` + nbsp + `₫, chi 0` + nbsp + `₫"`,
 				`class="month month--sel"`, `style="height: 100%"`, `<span>15tr</span>`, ">T6<", "Xem dạng bảng",
 			},
 		},
 		{
-			name:       "text from statements is escaped",
-			req:        func(*testing.T) *http.Request { return httptest.NewRequest(http.MethodGet, "/ui?month=2026-11", nil) },
-			wantStatus: http.StatusOK,
-			want:       []string{"&lt;script&gt;alert(1)&lt;/script&gt;"},
-			notWant:    []string{"<script>alert(1)"},
-		},
-		{
 			name:       "current month by default",
-			req:        func(*testing.T) *http.Request { return httptest.NewRequest(http.MethodGet, "/ui", nil) },
+			req:        get("/ui"),
 			wantStatus: http.StatusOK,
 			want:       []string{"Tháng 11/2026", `href="/ui?month=2026-10"`, `href="/ui?month=2026-12"`},
 		},
 		{
 			name:       "bad month",
-			req:        func(*testing.T) *http.Request { return httptest.NewRequest(http.MethodGet, "/ui?month=nov", nil) },
+			req:        get("/ui?month=nov"),
 			wantStatus: http.StatusBadRequest,
 			want:       []string{"Tháng phải có dạng 2026-11."},
 		},
 		{
-			name: "success notice after redirect",
-			req: func(*testing.T) *http.Request {
-				return httptest.NewRequest(http.MethodGet, "/ui?month=2026-11&done=added", nil)
-			},
+			name:       "page still shows when loading fails",
+			statsErr:   errors.New("dial tcp: secret host"),
+			req:        get("/ui?month=2026-11"),
+			wantStatus: http.StatusInternalServerError,
+			want:       []string{"Không tải được dữ liệu tháng 11/2026. Lỗi máy chủ, hãy thử lại sau."},
+			notWant:    []string{"secret host"},
+		},
+
+		// Transactions
+		{
+			name:       "transactions",
+			req:        get("/ui/transactions?month=2026-11"),
+			wantStatus: http.StatusOK,
+			want: []string{"<title>Giao dịch tháng 11/2026 | finance-api</title>", "Giao dịch tháng 11/2026",
+				current("/ui/transactions?month=2026-11"), "<span>2 giao dịch</span>",
+				"CIRCLE K Q1", "−45.000" + nbsp + "₫", "+15.000.000" + nbsp + "₫",
+				`<option value="food" selected>Ăn uống</option>`, "AI gợi ý, chắc 62%", "02/11", `<option value="none">Chưa phân loại</option>`},
+			notWant: []string{`name="filter"`},
+		},
+		{
+			name:       "text from statements is escaped",
+			req:        get("/ui/transactions?month=2026-11"),
+			wantStatus: http.StatusOK,
+			want:       []string{"&lt;script&gt;alert(1)&lt;/script&gt;"},
+			notWant:    []string{"<script>alert(1)"},
+		},
+		{
+			name:       "transactions of one category",
+			req:        get("/ui/transactions?month=2026-11&category=food"),
+			wantStatus: http.StatusOK,
+			want: []string{"CIRCLE K Q1", "<span>1 giao dịch</span>", `<input type="hidden" name="filter" value="food">`,
+				`href="/ui/transactions?month=2026-10&category=food"`, `href="/ui/transactions?month=2026-12&category=food"`},
+			notWant: []string{"alert(1)"},
+		},
+		{
+			name:       "uncategorized transactions",
+			req:        get("/ui/transactions?month=2026-11&category=none"),
+			wantStatus: http.StatusOK,
+			want:       []string{"alert(1)", `<option value="none" selected>Chưa phân loại</option>`},
+			notWant:    []string{"CIRCLE K Q1"},
+		},
+		{
+			name:       "unknown category filter",
+			req:        get("/ui/transactions?month=2026-11&category=xyz"),
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Không có danh mục này.", "CIRCLE K Q1", "alert(1)"},
+		},
+		{
+			name:       "success notice after redirect",
+			req:        get("/ui/transactions?month=2026-11&done=added"),
 			wantStatus: http.StatusOK,
 			want:       []string{"Đã thêm giao dịch."},
+		},
+
+		// Import page and the add form
+		{
+			name:       "import page",
+			req:        get("/ui/import?month=2026-11"),
+			wantStatus: http.StatusOK,
+			want: []string{"<title>Nhập dữ liệu | finance-api</title>", current("/ui/import?month=2026-11"),
+				`action="/ui/imports"`, `action="/ui/transactions"`, `<option value="">Để app tự phân loại</option>`,
+				"<dt><code>fd</code></dt><dd>Ăn uống</dd>", "<dt><code>mv</code></dt><dd>Di chuyển</dd>",
+				"<dt><code>bl</code></dt><dd>bill</dd>"},
 		},
 		{
 			name:         "add expense",
 			req:          func(*testing.T) *http.Request { return formRequest("/ui/transactions", validAdd) },
 			wantStatus:   http.StatusSeeOther,
-			wantLocation: "/ui?done=added&month=2026-11",
+			wantLocation: "/ui/transactions?done=added&month=2026-11",
 			check: func(t *testing.T, tx *webTx) {
 				if tx.created == nil || tx.created.Amount != -45_000 || tx.created.Source != "manual" || tx.created.Description != "Phở" {
 					t.Errorf("created = %+v, want an expense of -45000 from manual", tx.created)
@@ -208,7 +293,7 @@ func TestWebHandler(t *testing.T) {
 				return formRequest("/ui/transactions", v)
 			},
 			wantStatus:   http.StatusSeeOther,
-			wantLocation: "/ui?done=added&month=2026-11",
+			wantLocation: "/ui/transactions?done=added&month=2026-11",
 			check: func(t *testing.T, tx *webTx) {
 				if tx.created == nil || tx.created.Amount != 1_000_000 {
 					t.Errorf("created = %+v, want amount 1000000", tx.created)
@@ -222,7 +307,8 @@ func TestWebHandler(t *testing.T) {
 				return formRequest("/ui/transactions", v)
 			},
 			wantStatus: http.StatusBadRequest,
-			want:       []string{"Nhập số tiền bằng đồng", `id="amount-error"`, `aria-invalid="true"`, `value="Phở bò"`, `value="abc"`},
+			want: []string{current("/ui/import?month=2026-11"), "Nhập số tiền bằng đồng",
+				`id="amount-error"`, `aria-invalid="true"`, `value="Phở bò"`, `value="abc"`},
 			check: func(t *testing.T, tx *webTx) {
 				if tx.created != nil {
 					t.Errorf("Create was called with %+v", tx.created)
@@ -246,40 +332,147 @@ func TestWebHandler(t *testing.T) {
 			notWant:    []string{"secret host"},
 		},
 		{
-			name: "correct a category",
+			name: "add with a note",
 			req: func(*testing.T) *http.Request {
-				return formRequest("/ui/transactions/1/category", url.Values{"month": {"2026-11"}, "category": {"move"}})
+				v := url.Values{"kind": {"expense"}, "occurred_at": {"2026-11-20"}, "amount": {"500.000"}, "description": {"CK"}, "category": {"food"}, "note": {"ăn trưa với khách"}}
+				return formRequest("/ui/transactions", v)
 			},
 			wantStatus:   http.StatusSeeOther,
-			wantLocation: "/ui?done=corrected&month=2026-11",
+			wantLocation: "/ui/transactions?done=added&month=2026-11",
 			check: func(t *testing.T, tx *webTx) {
-				if tx.updated != "move" {
-					t.Errorf("updated = %q, want move", tx.updated)
+				if tx.created == nil || tx.created.CategoryCode != "food" || tx.created.Note != "ăn trưa với khách" {
+					t.Errorf("created = %+v, want food with its note", tx.created)
 				}
 			},
 		},
 		{
-			name:   "correct an unknown transaction",
-			svcErr: service.ErrNotFound,
+			name:   "too long a note shows under its field",
+			svcErr: service.ErrInvalidNote,
 			req: func(*testing.T) *http.Request {
-				return formRequest("/ui/transactions/999/category", url.Values{"category": {"move"}})
+				v := url.Values{"kind": {"expense"}, "occurred_at": {"2026-11-20"}, "amount": {"500.000"}, "description": {"CK"}, "category": {"other"}, "note": {"x"}}
+				return formRequest("/ui/transactions", v)
 			},
-			wantStatus: http.StatusNotFound,
-			want:       []string{"Không tìm thấy giao dịch này."},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{`id="note-error"`, "Ghi chú dài tối đa 255 ký tự.", `value="x"`},
+		},
+
+		// The transactions table: one form, saved one row or all changed rows
+		{
+			name:       "every row has a note field, prefilled, and keeps the full description in a title",
+			req:        get("/ui/transactions?month=2026-11"),
+			wantStatus: http.StatusOK,
+			want: []string{`title="CIRCLE K Q1"`, `id="note-2" name="note-2" maxlength="255" autocomplete="off" placeholder="Ghi chú: chi vào việc gì" value="quà sinh nhật" form="bulk"`,
+				`id="note-1" name="note-1" maxlength="255" autocomplete="off" placeholder="Ghi chú: chi vào việc gì" value="" form="bulk"`},
 		},
 		{
-			name: "correct with a bad id",
+			name:       "the table is one form with a save-all button",
+			req:        get("/ui/transactions?month=2026-11"),
+			wantStatus: http.StatusOK,
+			want: []string{`<main class="page page--transactions"`,
+				`<th scope="col">Mô tả</th><th scope="col" class="r">Số tiền</th><th scope="col">Danh mục</th><th scope="col">Ghi chú</th><th scope="col">Action</th></tr>`,
+				`<form id="bulk" class="tx-bar" method="post" action="/ui/transactions/save">`, "Lưu tất cả</button>",
+				`<select id="cat-1" name="category-1" form="bulk">`, `<input type="hidden" name="id" value="1" form="bulk">`,
+				`<input type="hidden" name="orig-category-1" value="food" form="bulk">`, `<input type="hidden" name="orig-note-2" value="quà sinh nhật" form="bulk">`,
+				`form="bulk" name="only" value="1">Lưu</button>`},
+		},
+		{
+			name:       "saved notice after redirect",
+			req:        get("/ui/transactions?month=2026-11&done=saved"),
+			wantStatus: http.StatusOK,
+			want:       []string{"Đã lưu các dòng đã sửa."},
+		},
+		{
+			name: "Lưu on a row saves only that row",
 			req: func(*testing.T) *http.Request {
-				return formRequest("/ui/transactions/abc/category", url.Values{"category": {"move"}})
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"2"}, "category-2": {"move"}, "note-2": {"học phí"}}))
+			},
+			wantStatus:   http.StatusSeeOther,
+			wantLocation: "/ui/transactions?done=corrected&month=2026-11",
+			wantSaved:    "2 move học phí",
+		},
+		{
+			name: "Lưu on a row goes back to the filtered list",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"1"}, "filter": {"food"}}))
+			},
+			wantStatus:   http.StatusSeeOther,
+			wantLocation: "/ui/transactions?category=food&done=corrected&month=2026-11",
+			wantSaved:    "1 food ",
+		},
+		{
+			name: "Lưu on a row that has no category yet",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"2"}}))
+			},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Hãy chọn danh mục trước khi lưu."},
+		},
+		{
+			name:   "Lưu on an unknown row",
+			svcErr: service.ErrNotFound,
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"1"}}))
+			},
+			wantStatus: http.StatusNotFound,
+			want:       []string{"Không tìm thấy giao dịch này.", current("/ui/transactions?month=2026-11")},
+		},
+		{
+			name: "Lưu with a bad id",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"only": {"abc"}}))
 			},
 			wantStatus: http.StatusBadRequest,
 			want:       []string{"Mã giao dịch phải là số nguyên dương."},
 		},
 		{
+			name: "Lưu tất cả saves only the rows that changed",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"category-1": {"move"}, "note-1": {"ăn trưa"}}))
+			},
+			wantStatus:   http.StatusSeeOther,
+			wantLocation: "/ui/transactions?done=saved&month=2026-11",
+			wantSaved:    "1 move ăn trưa",
+		},
+		{
+			name:         "Lưu tất cả with nothing changed",
+			req:          func(*testing.T) *http.Request { return formRequest("/ui/transactions/save", table(nil)) },
+			wantStatus:   http.StatusSeeOther,
+			wantLocation: "/ui/transactions?done=nochange&month=2026-11",
+		},
+		{
+			name:    "Lưu tất cả lists the rows it could not save and keeps the others",
+			failIDs: map[int64]error{1: service.ErrUnknownCategory},
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"category-1": {"move"}, "category-2": {"move"}}))
+			},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Đã lưu 1 dòng, 1 dòng chưa lưu được:", "<li>02/11 CIRCLE K Q1: Không có danh mục này.</li>"},
+			wantSaved:  "2 move quà sinh nhật",
+		},
+		{
+			name: "Lưu tất cả with a changed row that has no category",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"note-2": {"học phí"}}))
+			},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Đã lưu 0 dòng, 1 dòng chưa lưu được:", "<li>05/11 &lt;script&gt;alert(1)&lt;/script&gt;: Hãy chọn danh mục trước khi lưu.</li>"},
+		},
+		{
+			name: "Lưu tất cả with a bad id saves nothing",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/save", table(url.Values{"id": {"1", "abc"}, "category-1": {"move"}}))
+			},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Mã giao dịch phải là số nguyên dương."},
+		},
+
+		// Statement upload
+		{
 			name:       "import shows the report",
 			req:        func(t *testing.T) *http.Request { return uploadRequest(t, "statement.CSV", "a,b\n") },
 			wantStatus: http.StatusOK,
-			want:       []string{"Đã nhập 2 giao dịch, bỏ qua 1 giao dịch đã có.", "1 dòng không nhập được", "Dòng 4: bad date"},
+			want: []string{current("/ui/import?month=2026-11"),
+				"Đã nhập 2 giao dịch, bỏ qua 1 giao dịch đã có.", "1 dòng không nhập được", "Dòng 4: bad date"},
 		},
 		{
 			name:       "import of an unsupported file",
@@ -309,20 +502,12 @@ func TestWebHandler(t *testing.T) {
 				}
 			},
 		},
-		{
-			name:       "page still shows when loading fails",
-			statsErr:   errors.New("dial tcp: secret host"),
-			req:        func(*testing.T) *http.Request { return httptest.NewRequest(http.MethodGet, "/ui?month=2026-11", nil) },
-			wantStatus: http.StatusInternalServerError,
-			want:       []string{"Không tải được dữ liệu tháng 11/2026. Lỗi máy chủ, hãy thử lại sau."},
-			notWant:    []string{"secret host"},
-		},
 	}
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			tx := sampleWebTx()
-			tx.err = tt.svcErr
+			tx.err, tx.failIDs = tt.svcErr, tt.failIDs
 			r := newWebRouter(tx, webStats{err: tt.statsErr})
 			w := httptest.NewRecorder()
 
@@ -343,6 +528,9 @@ func TestWebHandler(t *testing.T) {
 				if strings.Contains(w.Body.String(), s) {
 					t.Errorf("body contains %q", s)
 				}
+			}
+			if got := strings.Join(tx.saved, "|"); got != tt.wantSaved {
+				t.Errorf("saved = %q, want %q", got, tt.wantSaved)
 			}
 			if tt.check != nil {
 				tt.check(t, tx)

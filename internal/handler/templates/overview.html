@@ -1,0 +1,85 @@
+{{define "title"}}Tổng quan {{monthIn .Month}}{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <h1>{{monthOf .Month}}</h1>
+    <p><a class="link" href="/ui/transactions?month={{.MonthValue}}">{{.Count}} giao dịch trong tháng</a></p>
+  </div>
+  {{template "monthpick" .}}
+</div>
+
+{{template "notice" .Notice}}
+
+<dl class="stats">
+  <div class="stat"><dt><span class="key key--in" aria-hidden="true"></span>Thu</dt><dd>{{vnd .Income}}</dd></div>
+  <div class="stat"><dt><span class="key key--out" aria-hidden="true"></span>Chi</dt><dd>{{vnd .Expense}}</dd></div>
+  <div class="stat"><dt>Chênh lệch</dt><dd>{{vnd .Net}}</dd></div>
+</dl>
+
+<div class="grid2">
+  <section class="panel" aria-labelledby="trend-title">
+    <h2 id="trend-title">Thu và chi 6 tháng gần nhất</h2>
+    {{with .Trend}}
+    {{if .Empty}}
+    <p class="empty">Chưa có khoản thu hay chi nào trong 6 tháng này.</p>
+    {{else}}
+    <figure class="card chart">
+      <div class="legend" aria-hidden="true">
+        <span><i class="key key--in"></i>Thu</span>
+        <span><i class="key key--out"></i>Chi</span>
+      </div>
+      <div class="plot">
+        <div aria-hidden="true">
+          {{range .Ticks}}<div class="tick" style="bottom: {{.Pos}}%"><span>{{.Label}}</span></div>{{end}}
+        </div>
+        <ol class="cols">
+          {{range .Months}}
+          <li class="month{{if .Selected}} month--sel{{end}}" tabindex="0" aria-label="{{monthOf .Month}}: thu {{vnd .Income}}, chi {{vnd .Expense}}">
+            <span class="b b--in" style="height: {{.IncomePct}}%"></span>
+            <span class="b b--out" style="height: {{.ExpensePct}}%"></span>
+            <span class="month__label" aria-hidden="true">{{monShort .Month}}</span>
+            <div class="tip" aria-hidden="true">
+              <p>{{monthOf .Month}}</p>
+              <span><i class="k-in"></i><b>{{vnd .Income}}</b> thu</span>
+              <span><i class="k-out"></i><b>{{vnd .Expense}}</b> chi</span>
+            </div>
+          </li>
+          {{end}}
+        </ol>
+      </div>
+      <details class="table-view">
+        <summary>Xem dạng bảng</summary>
+        <table>
+          <thead><tr><th scope="col">Tháng</th><th scope="col">Thu</th><th scope="col">Chi</th></tr></thead>
+          <tbody>
+            {{range .Months}}<tr><td>{{monthOf .Month}}</td><td class="num">{{vnd .Income}}</td><td class="num">{{vnd .Expense}}</td></tr>{{end}}
+          </tbody>
+        </table>
+      </details>
+    </figure>
+    {{end}}
+    {{end}}
+  </section>
+
+  <section class="panel" aria-labelledby="cat-title">
+    <h2 id="cat-title">Chi theo danh mục</h2>
+    {{if .ByCategory}}
+    <ol class="card cats">
+      {{range .ByCategory}}
+      <li>
+        <a class="cat" href="/ui/transactions?month={{$.MonthValue}}&category={{or .Code "none"}}" aria-label="{{.Name}}: chi {{vnd .Expense}}, {{pct .Percent}}. Xem giao dịch">
+          <span class="cat__name">{{.Name}}</span>
+          <span class="num">{{vnd .Expense}}</span>
+          <span class="num cat__pct">{{pct .Percent}}</span>
+          <span class="cat__bar" aria-hidden="true"><span style="width: {{.Width}}%"></span></span>
+        </a>
+      </li>
+      {{end}}
+    </ol>
+    {{else}}
+    <p class="empty">Chưa có khoản chi nào trong {{monthIn .Month}}.</p>
+    {{end}}
+  </section>
+</div>
+{{end}}

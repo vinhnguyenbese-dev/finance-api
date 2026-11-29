@@ -13,4 +13,5 @@ var (
 	ErrUnknownCategory    = errors.New("unknown category")
 	ErrDuplicate          = errors.New("transaction already imported")
 	ErrInvalidInput       = errors.New("invalid input")
+	ErrInvalidNote        = errors.New("note must be at most 255 characters")
 )

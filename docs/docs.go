@@ -304,7 +304,7 @@ const docTemplate = `{
         },
         "/transactions/{id}/category": {
             "patch": {
-                "description": "Marks the transaction as user-corrected and learns the rule \"this counterparty -\u003e this category\".",
+                "description": "Marks the transaction as user-corrected and learns the rule \"this counterparty -\u003e this category\". The note (what the money was for, at most 255 characters) is saved too; an empty note clears it.",
                 "consumes": [
                     "application/json"
                 ],
@@ -423,6 +423,11 @@ const docTemplate = `{
                     "type": "string",
                     "example": "GRAB FOOD 12345"
                 },
+                "note": {
+                    "description": "what the money was for (optional)",
+                    "type": "string",
+                    "example": "ăn trưa với khách"
+                },
                 "occurred_at": {
                     "description": "YYYY-MM-DD",
                     "type": "string",
@@ -510,6 +515,10 @@ const docTemplate = `{
                 "id": {
                     "type": "integer"
                 },
+                "note": {
+                    "description": "what the money was for, written by the user",
+                    "type": "string"
+                },
                 "occurred_at": {
                     "type": "string"
                 },
@@ -530,6 +539,11 @@ const docTemplate = `{
                 "category": {
                     "type": "string",
                     "example": "food"
+                },
+                "note": {
+                    "description": "what the money was for; empty clears it",
+                    "type": "string",
+                    "example": "ăn trưa với khách"
                 }
             }
         }

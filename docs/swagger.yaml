@@ -38,6 +38,10 @@ definitions:
       description:
         example: GRAB FOOD 12345
         type: string
+      note:
+        description: what the money was for (optional)
+        example: ăn trưa với khách
+        type: string
       occurred_at:
         description: YYYY-MM-DD
         example: "2026-11-20"
@@ -100,6 +104,9 @@ definitions:
         type: string
       id:
         type: integer
+      note:
+        description: what the money was for, written by the user
+        type: string
       occurred_at:
         type: string
       source:
@@ -111,6 +118,10 @@ definitions:
     properties:
       category:
         example: food
+        type: string
+      note:
+        description: what the money was for; empty clears it
+        example: ăn trưa với khách
         type: string
     required:
     - category
@@ -319,7 +330,8 @@ paths:
       consumes:
       - application/json
       description: Marks the transaction as user-corrected and learns the rule "this
-        counterparty -> this category".
+        counterparty -> this category". The note (what the money was for, at most
+        255 characters) is saved too; an empty note clears it.
       parameters:
       - description: Transaction ID
         in: path

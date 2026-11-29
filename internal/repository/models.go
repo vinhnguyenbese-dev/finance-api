@@ -91,4 +91,5 @@ type Transaction struct {
 	UserCorrected bool
 	CreatedAt     time.Time
 	AiConfidence  sql.NullInt16
+	Note          sql.NullString
 }
