@@ -379,6 +379,7 @@ Học Go bằng cách làm chính app này. Không có bài tập riêng: mỗi 
 - Đề xuất theo luật đơn giản (không dùng AI): danh mục tháng này vượt trung bình 3 tháng trước quá X% → trả kèm trong `/stats`.
 - Swagger bằng `swaggo`. *(Đã làm ở T19: `/swagger/index.html`, luôn bật cả trong Docker.)*
 - Integration test bằng `testcontainers-go`.
+- Giao diện web bằng `html/template` ở `/ui`. *(Đã làm ở T20: tổng thu chi, chi theo danh mục, sửa danh mục, upload sao kê, thêm giao dịch tay.)*
 
 ## Không làm trước 7/12 (giai đoạn 2)
 

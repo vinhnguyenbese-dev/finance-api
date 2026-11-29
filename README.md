@@ -19,8 +19,11 @@ docker compose up -d --build
 curl localhost:8080/health
 ```
 
-Then open <http://localhost:8080/swagger/index.html> to browse every endpoint
-and call it with **Try it out** (Swagger UI).
+Then open <http://localhost:8080> for the web page: the month's totals,
+spending by category, every transaction with a category picker, statement
+upload and a form for manual entries. The API docs are at
+<http://localhost:8080/swagger/index.html>, where **Try it out** calls each
+endpoint (Swagger UI).
 
 `docker compose up` starts MySQL, applies the migrations in a one-shot
 container, then starts the API. Load the categories and some sample data:
@@ -134,6 +137,11 @@ flowchart LR
   job stops, then the database closes. Logs are structured JSON (`log/slog`).
 - **Small image.** Multi-stage Dockerfile, static binary (`CGO_ENABLED=0`) on
   distroless, about 54 MB (Swagger UI and its libraries add about 14 MB).
+- **A web page without a frontend stack.** `/ui` is rendered by Go's
+  `html/template` from the same services as the JSON API, with the template
+  embedded in the binary (`go:embed`). `html/template` escapes text taken from
+  bank statements, forms use post/redirect/get, and cross-site form posts are
+  rejected with `http.CrossOriginProtection` (the app has no login).
 - **API docs from annotations.** Every Gin handler is `func(*gin.Context)`, so
   there are no request/response types to reflect on. `swag` reads `@Param` /
   `@Success` comments on the handlers and generates the OpenAPI spec into
@@ -144,7 +152,7 @@ flowchart LR
 ```
 cmd/api/              main: config → DB → repository → service → handler → router, shutdown
 internal/config       settings from environment variables
-internal/handler      Gin handlers and error → status mapping
+internal/handler      Gin handlers (JSON API and the /ui page) and error → status mapping
 internal/service      transactions, imports, stats, summaries
 internal/repository   sqlc output (+ hand-written tx.go, errors.go)
 internal/categorizer  Categorizer interface, rule / keyword / Ollama, Chain
