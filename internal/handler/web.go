@@ -15,26 +15,57 @@ import (
 	"time"
 
 	"github.com/gin-gonic/gin"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/categorizer"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/importer"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/service"
 )
 
-//go:embed templates/index.html
+// The web pages, each with its own link in the sidebar.
+const (
+	pageOverview     = "overview"     // totals and charts of a month
+	pageTransactions = "transactions" // the month's transactions, by category
+	pageImport       = "import"       // statement upload and the add form
+)
+
+// pagePaths are the pages' GET URLs: the sidebar links, the month picker's
+// action and where a form redirects to.
+var pagePaths = map[string]string{
+	pageOverview:     "/ui",
+	pageTransactions: "/ui/transactions",
+	pageImport:       "/ui/import",
+}
+
+// filterNone is the transactions page's filter for uncategorized rows.
+const filterNone = "none"
+
+//go:embed templates/*.html
 var templateFS embed.FS
 
-// pageTemplate is parsed once when the program starts: a broken template
-// stops it right away instead of failing on the first request. The file is
+// pageTemplates holds one template per page: the shared layout.html (sidebar,
+// month picker, banner) plus the page's file, which defines "title" and
+// "content". They are parsed once when the program starts: a broken template
+// stops it right away instead of failing on the first request. The files are
 // embedded in the binary, so the Docker image needs nothing extra.
-var pageTemplate = template.Must(template.New("index.html").Funcs(template.FuncMap{
-	"vnd":      formatVND,
-	"monthOf":  monthTitle,
-	"monthIn":  monthInText,
-	"monShort": func(t time.Time) string { return "T" + strconv.Itoa(int(t.Month())) },
-	"day":      func(t time.Time) string { return t.Format("02/01") },
-	"pct": func(p float64) string {
-		return strings.Replace(strconv.FormatFloat(p, 'f', 1, 64), ".", ",", 1) + "%"
-	},
-}).ParseFS(templateFS, "templates/index.html"))
+var pageTemplates = parsePages()
+
+func parsePages() map[string]*template.Template {
+	layout := template.Must(template.New("layout.html").Funcs(template.FuncMap{
+		"vnd":      formatVND,
+		"monthOf":  monthTitle,
+		"monthIn":  monthInText,
+		"monShort": func(t time.Time) string { return "T" + strconv.Itoa(int(t.Month())) },
+		"day":      func(t time.Time) string { return t.Format("02/01") },
+		"pct": func(p float64) string {
+			return strings.Replace(strconv.FormatFloat(p, 'f', 1, 64), ".", ",", 1) + "%"
+		},
+	}).ParseFS(templateFS, "templates/layout.html"))
+
+	pages := make(map[string]*template.Template, len(pagePaths))
+	for page := range pagePaths {
+		pages[page] = template.Must(template.Must(layout.Clone()).ParseFS(templateFS, "templates/"+page+".html"))
+	}
+	return pages
+}
 
 // The page is in Vietnamese. Go's time package only knows English month
 // names, so months are written as numbers: "Tháng 11/2026".
@@ -71,6 +102,8 @@ func webMessage(err error) string {
 		return "Nguồn phải là nhập tay, CSV hoặc XLSX."
 	case errors.Is(err, service.ErrUnknownCategory):
 		return "Không có danh mục này."
+	case errors.Is(err, service.ErrInvalidNote):
+		return fmt.Sprintf("Ghi chú dài tối đa %d ký tự.", service.MaxNoteLength)
 	case errors.Is(err, service.ErrInvalidInput):
 		return "Không đọc được file sao kê. File cần một dòng tiêu đề có ngày, mô tả và số tiền (hoặc ghi nợ, ghi có)."
 	}
@@ -83,8 +116,8 @@ func webError(c *gin.Context, err error) (int, string) {
 	return status, webMessage(err)
 }
 
-// WebHandler serves the web page under /ui. It calls the same services as the
-// JSON handlers; only the answer differs (HTML instead of JSON).
+// WebHandler serves the web pages under /ui. It calls the same services as
+// the JSON handlers; only the answer differs (HTML instead of JSON).
 type WebHandler struct {
 	tx    TransactionService
 	stats StatsService
@@ -101,20 +134,43 @@ func NewWebHandler(tx TransactionService, stats StatsService, imp ImportService)
 // the month on the page.
 const trendMonths = 6
 
-// pageData is everything the template shows.
+// pageData is everything the templates show. Each page fills only its part.
 type pageData struct {
+	Page       string    // pageOverview, pageTransactions or pageImport: marks its sidebar link
+	Path       string    // the page's URL, for the month picker
 	Month      time.Time // first day of the month shown
-	MonthValue string    // YYYY-MM, for the month picker and the forms' hidden field
+	MonthValue string    // YYYY-MM, for the month picker, the links and the forms' hidden field
 	Prev, Next string    // YYYY-MM
-	Income     int64     // positive VND
-	Expense    int64     // positive VND
-	Net        int64     // Income - Expense
+	Notice     notice
+
+	// Overview
+	Count      int   // transactions in the month
+	Income     int64 // positive VND
+	Expense    int64 // positive VND
+	Net        int64 // Income - Expense
 	Trend      trendChart
 	ByCategory []categoryBar
-	Rows       []txRow
+
+	// Transactions
+	Filter      string // category code, filterNone, or "" for every category
+	Rows        []txRow
+	RowsIncome  int64 // totals of Rows, positive VND
+	RowsExpense int64
+
+	// Transactions (category pickers) and import (add form)
 	Categories []service.Category
-	Notice     notice
-	Add        addForm
+
+	// Import
+	Add  addForm
+	Tags []tagHint
+
+	badFilter bool // Filter named no category: answered with 400
+}
+
+// tagHint is one tag the import page lists: what to write in the transfer
+// note, and the name of the category it picks.
+type tagHint struct {
+	Tag, Name string
 }
 
 // trendChart is the column chart of income and spending per month. Bar
@@ -170,14 +226,32 @@ type addForm struct {
 	Description  string
 	Counterparty string
 	Category     string            // category code; "" = pick automatically
+	Note         string            // what the money was for (optional)
 	Errors       map[string]string // field name -> what to fix
 }
 
-// Index handles GET /ui?month=2026-11. Without month it shows the current month.
-func (h *WebHandler) Index(c *gin.Context) {
+// Overview handles GET /ui?month=2026-11: the month's totals and charts.
+func (h *WebHandler) Overview(c *gin.Context) {
+	h.show(c, pageOverview, pageData{})
+}
+
+// Transactions handles GET /ui/transactions?month=2026-11&category=food: the
+// month's transactions, all of them or one category's (category=none: the
+// uncategorized ones), each with its category picker.
+func (h *WebHandler) Transactions(c *gin.Context) {
+	h.show(c, pageTransactions, pageData{Filter: c.Query("category")})
+}
+
+// ImportPage handles GET /ui/import: the statement upload and the add form.
+func (h *WebHandler) ImportPage(c *gin.Context) {
+	h.show(c, pageImport, pageData{})
+}
+
+// show answers the GET of page: the month in the query (the current month
+// without it) and the notice of the form that redirected here.
+func (h *WebHandler) show(c *gin.Context, page string, data pageData) {
 	month := h.now()
 	status := http.StatusOK
-	var data pageData
 
 	if q := c.Query("month"); q != "" {
 		m, err := time.Parse(monthLayout, q)
@@ -191,12 +265,12 @@ func (h *WebHandler) Index(c *gin.Context) {
 	if text, ok := doneNotices[c.Query("done")]; ok && data.Notice.Text == "" {
 		data.Notice = notice{Text: text}
 	}
-	h.render(c, status, month, data)
+	h.render(c, page, status, month, data)
 }
 
 // Create handles the add form (POST /ui/transactions). On success it redirects
-// to the month of the new transaction (post/redirect/get: reloading the page
-// does not add it twice); on a mistake it shows the form again as typed.
+// to the transactions of the new one's month (post/redirect/get: reloading the
+// page does not add it twice); on a mistake it shows the form again as typed.
 func (h *WebHandler) Create(c *gin.Context) {
 	form := addForm{
 		OccurredAt:   c.PostForm("occurred_at"),
@@ -205,6 +279,7 @@ func (h *WebHandler) Create(c *gin.Context) {
 		Description:  c.PostForm("description"),
 		Counterparty: c.PostForm("counterparty"),
 		Category:     c.PostForm("category"),
+		Note:         c.PostForm("note"),
 		Errors:       map[string]string{},
 	}
 	month := h.formMonth(c)
@@ -222,7 +297,7 @@ func (h *WebHandler) Create(c *gin.Context) {
 		form.Errors["amount"] = "Nhập số tiền bằng đồng, ví dụ 45.000."
 	}
 	if len(form.Errors) > 0 {
-		h.render(c, http.StatusBadRequest, month, pageData{Add: form})
+		h.render(c, pageImport, http.StatusBadRequest, month, pageData{Add: form})
 		return
 	}
 
@@ -241,6 +316,7 @@ func (h *WebHandler) Create(c *gin.Context) {
 		Counterparty: form.Counterparty,
 		CategoryCode: form.Category,
 		Source:       "manual",
+		Note:         form.Note,
 	})
 	if err != nil {
 		status, msg := webError(c, err)
@@ -250,60 +326,64 @@ func (h *WebHandler) Create(c *gin.Context) {
 		} else {
 			banner = notice{Text: msg, Error: true}
 		}
-		h.render(c, status, month, pageData{Add: form, Notice: banner})
+		h.render(c, pageImport, status, month, pageData{Add: form, Notice: banner})
 		return
 	}
-	redirectToMonth(c, tx.OccurredAt, "added")
+	redirectTo(c, pageTransactions, tx.OccurredAt, "added", "")
 }
 
 // UpdateCategory handles the category picker of one row
-// (POST /ui/transactions/:id/category).
+// (POST /ui/transactions/:id/category) and goes back to the same list: the
+// form also sends the month and the category filter ("filter") shown, and
+// the row's note ("note": what the money was for).
 func (h *WebHandler) UpdateCategory(c *gin.Context) {
 	month := h.formMonth(c)
+	filter := c.PostForm("filter")
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
 	if err != nil || id <= 0 {
-		h.render(c, http.StatusBadRequest, month, pageData{Notice: notice{Text: "Mã giao dịch phải là số nguyên dương.", Error: true}})
+		h.render(c, pageTransactions, http.StatusBadRequest, month, pageData{Filter: filter, Notice: notice{Text: "Mã giao dịch phải là số nguyên dương.", Error: true}})
 		return
 	}
 
-	if _, err := h.tx.UpdateCategory(c.Request.Context(), id, c.PostForm("category")); err != nil {
+	if _, err := h.tx.UpdateCategory(c.Request.Context(), id, c.PostForm("category"), c.PostForm("note")); err != nil {
 		status, msg := webError(c, err)
-		h.render(c, status, month, pageData{Notice: notice{Text: msg, Error: true}})
+		h.render(c, pageTransactions, status, month, pageData{Filter: filter, Notice: notice{Text: msg, Error: true}})
 		return
 	}
-	redirectToMonth(c, month, "corrected")
+	redirectTo(c, pageTransactions, month, "corrected", filter)
 }
 
 // Import handles the upload form (POST /ui/imports) and shows the report,
-// with every line that could not be imported, at the top of the page.
+// with every line that could not be imported, at the top of the import page.
 func (h *WebHandler) Import(c *gin.Context) {
 	f, format, err := openUpload(c) // first: it limits the body size before the form is read
 	month := h.formMonth(c)
+	fail := func(status int, text string) {
+		h.render(c, pageImport, status, month, pageData{Notice: notice{Text: text, Error: true}})
+	}
 	var bad uploadError
 	if errors.As(err, &bad) {
 		text := "Hãy chọn file sao kê (.csv hoặc .xlsx)."
 		if bad.tooLarge {
 			text = fmt.Sprintf("File lớn hơn %d MB.", maxImportSize>>20)
 		}
-		h.render(c, http.StatusBadRequest, month, pageData{Notice: notice{Text: text, Error: true}})
+		fail(http.StatusBadRequest, text)
 		return
 	}
 	if err != nil {
-		status, msg := webError(c, err)
-		h.render(c, status, month, pageData{Notice: notice{Text: msg, Error: true}})
+		fail(webError(c, err))
 		return
 	}
 	defer f.Close()
 
 	if format != service.FormatCSV && format != service.FormatXLSX {
-		h.render(c, http.StatusBadRequest, month, pageData{Notice: notice{Text: "Chỉ nhận file .csv hoặc .xlsx.", Error: true}})
+		fail(http.StatusBadRequest, "Chỉ nhận file .csv hoặc .xlsx.")
 		return
 	}
 
 	res, err := h.imp.Import(c.Request.Context(), f, format)
 	if err != nil {
-		status, msg := webError(c, err)
-		h.render(c, status, month, pageData{Notice: notice{Text: msg, Error: true}})
+		fail(webError(c, err))
 		return
 	}
 
@@ -311,7 +391,7 @@ func (h *WebHandler) Import(c *gin.Context) {
 	if n := len(res.Errors); n > 0 {
 		text += fmt.Sprintf(" %d dòng không nhập được:", n)
 	}
-	h.render(c, http.StatusOK, month, pageData{Notice: notice{Text: text, Import: &res}})
+	h.render(c, pageImport, http.StatusOK, month, pageData{Notice: notice{Text: text, Import: &res}})
 }
 
 // CrossOriginGuard rejects state-changing requests that a browser sends from
@@ -330,10 +410,12 @@ func CrossOriginGuard() gin.HandlerFunc {
 	}
 }
 
-// render loads the month's data into data and writes the page with status.
-// When loading fails the page still shows, with the error in the banner.
-func (h *WebHandler) render(c *gin.Context, status int, month time.Time, data pageData) {
+// render loads what page shows for the month into data and writes the page
+// with status. When loading fails the page still shows, with the error in the
+// banner.
+func (h *WebHandler) render(c *gin.Context, page string, status int, month time.Time, data pageData) {
 	from, next := service.MonthRange(month)
+	data.Page, data.Path = page, pagePaths[page]
 	data.Month = from
 	data.MonthValue = from.Format(monthLayout)
 	data.Prev = from.AddDate(0, -1, 0).Format(monthLayout)
@@ -342,26 +424,41 @@ func (h *WebHandler) render(c *gin.Context, status int, month time.Time, data pa
 		data.Add = addForm{OccurredAt: h.now().Format(dateLayout), Kind: "expense"}
 	}
 
-	if err := h.load(c.Request.Context(), from, &data); err != nil {
+	if err := h.load(c.Request.Context(), page, from, &data); err != nil {
 		st, msg := webError(c, err)
 		status = st
 		data.Notice = notice{Text: "Không tải được dữ liệu " + monthInText(from) + ". " + msg, Error: true}
+	} else if data.badFilter {
+		status = http.StatusBadRequest
+		data.Notice = notice{Text: "Không có danh mục này.", Error: true}
 	}
 
 	// Render into a buffer first: a template error then gives a clean 500
 	// instead of half a page.
 	var buf bytes.Buffer
-	if err := pageTemplate.Execute(&buf, data); err != nil {
-		slog.ErrorContext(c.Request.Context(), "render page", "err", err)
+	if err := pageTemplates[page].Execute(&buf, data); err != nil {
+		slog.ErrorContext(c.Request.Context(), "render page", "page", page, "err", err)
 		c.String(http.StatusInternalServerError, "internal error")
 		return
 	}
 	c.Data(status, "text/html; charset=utf-8", buf.Bytes())
 }
 
-// load fills the totals, the charts, the categories and the transactions
-// (newest first) of the month that starts at month.
-func (h *WebHandler) load(ctx context.Context, month time.Time, data *pageData) error {
+// load fills what page shows for the month that starts at month.
+func (h *WebHandler) load(ctx context.Context, page string, month time.Time, data *pageData) error {
+	switch page {
+	case pageOverview:
+		return h.loadOverview(ctx, month, data)
+	case pageTransactions:
+		return h.loadTransactions(ctx, month, data)
+	case pageImport:
+		return h.loadImport(ctx, data)
+	}
+	return nil
+}
+
+// loadOverview fills the totals, the charts and the number of transactions.
+func (h *WebHandler) loadOverview(ctx context.Context, month time.Time, data *pageData) error {
 	// One query for the chart's months; the last one is the month shown.
 	totals, err := h.stats.Monthly(ctx, month.AddDate(0, -(trendMonths-1), 0), month)
 	if err != nil {
@@ -377,12 +474,31 @@ func (h *WebHandler) load(ctx context.Context, month time.Time, data *pageData) 
 		return err
 	}
 	data.ByCategory = newCategoryBars(byCategory)
-	if data.Categories, err = h.tx.Categories(ctx); err != nil {
+
+	txs, err := h.tx.ListByMonth(ctx, month)
+	if err != nil {
 		return err
 	}
-	codes := make(map[int64]string, len(data.Categories))
-	for _, cat := range data.Categories {
+	data.Count = len(txs)
+	return nil
+}
+
+// loadTransactions fills the categories and the month's transactions, newest
+// first, keeping only data.Filter's category when it is set, and their totals.
+func (h *WebHandler) loadTransactions(ctx context.Context, month time.Time, data *pageData) error {
+	cats, err := h.tx.Categories(ctx)
+	if err != nil {
+		return err
+	}
+	data.Categories = cats
+	codes := make(map[int64]string, len(cats))
+	known := data.Filter == "" || data.Filter == filterNone
+	for _, cat := range cats {
 		codes[cat.ID] = cat.Code
+		known = known || cat.Code == data.Filter
+	}
+	if !known {
+		data.badFilter, data.Filter = true, ""
 	}
 
 	txs, err := h.tx.ListByMonth(ctx, month)
@@ -395,7 +511,49 @@ func (h *WebHandler) load(ctx context.Context, month time.Time, data *pageData) 
 		if id := txs[i].CategoryID; id != nil {
 			row.CategoryCode = codes[*id]
 		}
+		if !matchesFilter(row, data.Filter) {
+			continue
+		}
+		if row.Amount > 0 {
+			data.RowsIncome += row.Amount
+		} else {
+			data.RowsExpense -= row.Amount
+		}
 		data.Rows = append(data.Rows, row)
+	}
+	return nil
+}
+
+// matchesFilter says whether row belongs on the transactions page filtered by
+// filter (a category code, filterNone, or "" for all).
+func matchesFilter(row txRow, filter string) bool {
+	switch filter {
+	case "":
+		return true
+	case filterNone:
+		return row.CategoryCode == ""
+	}
+	return row.CategoryCode == filter
+}
+
+// loadImport fills the categories of the add form and the tags the user can
+// write in a transfer note, with the name of the category each one picks.
+func (h *WebHandler) loadImport(ctx context.Context, data *pageData) error {
+	cats, err := h.tx.Categories(ctx)
+	if err != nil {
+		return err
+	}
+	data.Categories = cats
+	names := make(map[string]string, len(cats))
+	for _, cat := range cats {
+		names[cat.Code] = cat.Name
+	}
+	for _, t := range categorizer.DefaultTags {
+		name := names[t.Code]
+		if name == "" {
+			name = t.Code // category not in the database yet
+		}
+		data.Tags = append(data.Tags, tagHint{Tag: strings.ToLower(t.Word), Name: name})
 	}
 	return nil
 }
@@ -495,11 +653,14 @@ func (h *WebHandler) formMonth(c *gin.Context) time.Time {
 	return h.now()
 }
 
-// redirectToMonth answers a successful form with 303 See Other, so the
-// browser loads the month's page with GET.
-func redirectToMonth(c *gin.Context, month time.Time, done string) {
+// redirectTo answers a successful form with 303 See Other, so the browser
+// loads page for month with GET (and the category filter, when set).
+func redirectTo(c *gin.Context, page string, month time.Time, done, filter string) {
 	q := url.Values{"month": {month.Format(monthLayout)}, "done": {done}}
-	c.Redirect(http.StatusSeeOther, "/ui?"+q.Encode())
+	if filter != "" {
+		q.Set("category", filter)
+	}
+	c.Redirect(http.StatusSeeOther, pagePaths[page]+"?"+q.Encode())
 }
 
 // addFormField says which field of the add form a service error belongs to,
@@ -514,6 +675,8 @@ func addFormField(err error) string {
 		return "description"
 	case errors.Is(err, service.ErrUnknownCategory):
 		return "category"
+	case errors.Is(err, service.ErrInvalidNote):
+		return "note"
 	}
 	return ""
 }

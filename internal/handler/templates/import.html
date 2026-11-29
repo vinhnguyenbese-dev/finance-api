@@ -1,0 +1,96 @@
+{{define "title"}}Nhập dữ liệu{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <h1>Nhập dữ liệu</h1>
+    <p class="muted">Nhập sao kê từ ngân hàng, hoặc thêm từng giao dịch bằng tay.</p>
+  </div>
+</div>
+
+{{template "notice" .Notice}}
+
+<div class="grid2 grid2--form">
+  <div class="stack">
+    <section class="panel" aria-labelledby="imp-title">
+      <h2 id="imp-title">Nhập sao kê</h2>
+      <form class="card form" method="post" action="/ui/imports" enctype="multipart/form-data">
+        <p class="hint">File sao kê CSV hoặc Excel từ ngân hàng, tối đa 5 MB. Dòng đã nhập trước đó sẽ được bỏ qua.</p>
+        <input type="hidden" name="month" value="{{.MonthValue}}">
+        <div class="field">
+          <label for="file">File sao kê</label>
+          <input id="file" type="file" name="file" accept=".csv,.xlsx" required>
+        </div>
+        <button class="btn btn--primary" type="submit">Nhập sao kê</button>
+      </form>
+    </section>
+
+    {{if .Tags}}
+    <section class="panel" aria-labelledby="tag-title">
+      <h2 id="tag-title">Tag trong nội dung chuyển khoản</h2>
+      <div class="card tags">
+        <p class="hint">Khi chuyển tiền, ghi tag ở đầu nội dung, ví dụ <code>fd com trua</code>. Lúc nhập sao kê, giao dịch được xếp thẳng vào danh mục của tag.</p>
+        <dl class="taglist">
+          {{range .Tags}}<div><dt><code>{{.Tag}}</code></dt><dd>{{.Name}}</dd></div>{{end}}
+        </dl>
+      </div>
+    </section>
+    {{end}}
+  </div>
+
+  <section class="panel" aria-labelledby="add-title">
+    <h2 id="add-title">Thêm giao dịch</h2>
+    {{with .Add}}
+    <form class="card form" method="post" action="/ui/transactions">
+      <input type="hidden" name="month" value="{{$.MonthValue}}">
+      <fieldset class="field">
+        <legend>Loại</legend>
+        <div class="kind">
+          <input id="kind-expense" type="radio" name="kind" value="expense"{{if ne .Kind "income"}} checked{{end}}>
+          <label for="kind-expense">Chi</label>
+          <input id="kind-income" type="radio" name="kind" value="income"{{if eq .Kind "income"}} checked{{end}}>
+          <label for="kind-income">Thu</label>
+        </div>
+        {{with index .Errors "kind"}}<p class="field__error">{{.}}</p>{{end}}
+      </fieldset>
+      <div class="pair">
+        <div class="field">
+          <label for="occurred_at">Ngày</label>
+          <input id="occurred_at" type="date" name="occurred_at" value="{{.OccurredAt}}" required{{with index .Errors "occurred_at"}} aria-invalid="true" aria-describedby="occurred_at-error"{{end}}>
+          {{with index .Errors "occurred_at"}}<p class="field__error" id="occurred_at-error">{{.}}</p>{{end}}
+        </div>
+        <div class="field">
+          <label for="amount">Số tiền (đồng)</label>
+          <input id="amount" name="amount" inputmode="numeric" autocomplete="off" value="{{.Amount}}" required{{with index .Errors "amount"}} aria-invalid="true" aria-describedby="amount-error"{{end}}>
+          {{with index .Errors "amount"}}<p class="field__error" id="amount-error">{{.}}</p>{{end}}
+        </div>
+      </div>
+      <div class="field">
+        <label for="description">Mô tả</label>
+        <input id="description" name="description" autocomplete="off" value="{{.Description}}" required{{with index .Errors "description"}} aria-invalid="true" aria-describedby="description-error"{{end}}>
+        {{with index .Errors "description"}}<p class="field__error" id="description-error">{{.}}</p>{{end}}
+      </div>
+      <div class="field">
+        <label for="counterparty">Trả cho hoặc nhận từ (không bắt buộc)</label>
+        <input id="counterparty" name="counterparty" autocomplete="off" value="{{.Counterparty}}">
+      </div>
+      <div class="field">
+        <label for="category">Danh mục</label>
+        {{$picked := .Category}}
+        <select id="category" name="category"{{with index .Errors "category"}} aria-invalid="true" aria-describedby="category-error"{{end}}>
+          <option value="">Để app tự phân loại</option>
+          {{range $.Categories}}<option value="{{.Code}}"{{if eq .Code $picked}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+        {{with index .Errors "category"}}<p class="field__error" id="category-error">{{.}}</p>{{end}}
+      </div>
+      <div class="field">
+        <label for="note">Ghi chú (không bắt buộc)</label>
+        <input id="note" name="note" maxlength="255" autocomplete="off" placeholder="Chi vào việc gì, ví dụ: ăn trưa với khách" value="{{.Note}}"{{with index .Errors "note"}} aria-invalid="true" aria-describedby="note-error"{{end}}>
+        {{with index .Errors "note"}}<p class="field__error" id="note-error">{{.}}</p>{{end}}
+      </div>
+      <button class="btn btn--secondary" type="submit">Thêm giao dịch</button>
+    </form>
+    {{end}}
+  </section>
+</div>
+{{end}}

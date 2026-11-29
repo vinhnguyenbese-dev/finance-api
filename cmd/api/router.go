@@ -22,9 +22,11 @@ func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, im
 	r := gin.New()
 	r.Use(requestLogger(), gin.Recovery(), handler.CrossOriginGuard())
 
-	// Web page: the same services as the JSON API, rendered as HTML.
+	// Web pages: the same services as the JSON API, rendered as HTML.
 	r.GET("/", func(c *gin.Context) { c.Redirect(http.StatusFound, "/ui") })
-	r.GET("/ui", web.Index)
+	r.GET("/ui", web.Overview)
+	r.GET("/ui/transactions", web.Transactions)
+	r.GET("/ui/import", web.ImportPage)
 	r.POST("/ui/transactions", web.Create)
 	r.POST("/ui/transactions/:id/category", web.UpdateCategory)
 	r.POST("/ui/imports", web.Import)

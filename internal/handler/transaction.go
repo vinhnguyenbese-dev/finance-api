@@ -21,7 +21,7 @@ const (
 type TransactionService interface {
 	Create(ctx context.Context, in service.CreateTransactionInput) (service.Transaction, error)
 	ListByMonth(ctx context.Context, month time.Time) ([]service.Transaction, error)
-	UpdateCategory(ctx context.Context, id int64, code string) (service.Transaction, error)
+	UpdateCategory(ctx context.Context, id int64, code, note string) (service.Transaction, error)
 	Categories(ctx context.Context) ([]service.Category, error)
 }
 
@@ -40,11 +40,13 @@ type createTransactionRequest struct {
 	Amount       int64  `json:"amount" binding:"required" example:"-45000"`          // VND, negative = expense
 	Description  string `json:"description" binding:"required" example:"GRAB FOOD 12345"`
 	Counterparty string `json:"counterparty" example:"GRAB FOOD"`
-	Category     string `json:"category" example:"food"` // category code, e.g. "food"
+	Category     string `json:"category" example:"food"`          // category code, e.g. "food"
+	Note         string `json:"note" example:"ăn trưa với khách"` // what the money was for (optional)
 }
 
 type updateCategoryRequest struct {
 	Category string `json:"category" binding:"required" example:"food"`
+	Note     string `json:"note" example:"ăn trưa với khách"` // what the money was for; empty clears it
 }
 
 type transactionResponse struct {
@@ -58,6 +60,7 @@ type transactionResponse struct {
 	Source        string  `json:"source"`
 	ExternalRef   *string `json:"external_ref"`
 	UserCorrected bool    `json:"user_corrected"`
+	Note          *string `json:"note"` // what the money was for, written by the user
 }
 
 type categoryResponse struct {
@@ -96,6 +99,7 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 		Description:  req.Description,
 		Counterparty: req.Counterparty,
 		CategoryCode: req.Category,
+		Note:         req.Note,
 		Source:       "manual",
 	})
 	if err != nil {
@@ -137,7 +141,7 @@ func (h *TransactionHandler) List(c *gin.Context) {
 // UpdateCategory handles PATCH /transactions/:id/category.
 //
 // @Summary      Correct the category of a transaction
-// @Description  Marks the transaction as user-corrected and learns the rule "this counterparty -> this category".
+// @Description  Marks the transaction as user-corrected and learns the rule "this counterparty -> this category". The note (what the money was for, at most 255 characters) is saved too; an empty note clears it.
 // @Tags         transactions
 // @Accept       json
 // @Produce      json
@@ -160,7 +164,7 @@ func (h *TransactionHandler) UpdateCategory(c *gin.Context) {
 		return
 	}
 
-	tx, err := h.svc.UpdateCategory(c.Request.Context(), id, req.Category)
+	tx, err := h.svc.UpdateCategory(c.Request.Context(), id, req.Category, req.Note)
 	if err != nil {
 		writeError(c, err)
 		return
@@ -201,5 +205,6 @@ func toTransactionResponse(tx service.Transaction) transactionResponse {
 		Source:        tx.Source,
 		ExternalRef:   tx.ExternalRef,
 		UserCorrected: tx.UserCorrected,
+		Note:          tx.Note,
 	}
 }

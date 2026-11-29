@@ -13,6 +13,7 @@ import (
 	"log/slog"
 	"strings"
 	"time"
+	"unicode/utf8"
 
 	"github.com/vinhnguyenbese-dev/finance-api/internal/categorizer"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/repository"
@@ -55,7 +56,12 @@ type Transaction struct {
 	ExternalRef   *string
 	UserCorrected bool
 	CreatedAt     time.Time
+	Note          *string // the user's note: what the money was for
 }
+
+// MaxNoteLength is the longest note the user can write, in characters
+// (column transactions.note is VARCHAR(255)).
+const MaxNoteLength = 255
 
 // CreateTransactionInput is the data needed to record one transaction.
 type CreateTransactionInput struct {
@@ -66,6 +72,7 @@ type CreateTransactionInput struct {
 	CategoryCode string // optional; empty = uncategorized
 	Source       string // manual, csv or xlsx; empty means manual
 	ExternalRef  string // optional; statement document number
+	Note         string // optional; what the money was for
 }
 
 // TransactionService records and lists transactions.
@@ -99,6 +106,11 @@ func (s *TransactionService) Create(ctx context.Context, in CreateTransactionInp
 		}
 	}
 
+	note, err := cleanNote(in.Note)
+	if err != nil {
+		return Transaction{}, err
+	}
+
 	var categoryID sql.NullInt64
 	if in.CategoryCode != "" {
 		id, err := s.categoryID(ctx, in.CategoryCode)
@@ -117,6 +129,7 @@ func (s *TransactionService) Create(ctx context.Context, in CreateTransactionInp
 		AiConfidence: aiConfidence,
 		Source:       source,
 		ExternalRef:  nullString(in.ExternalRef),
+		Note:         nullString(note),
 	})
 	if err != nil {
 		if repository.IsDuplicateKey(err) {
@@ -166,9 +179,15 @@ func (s *TransactionService) ListByMonth(ctx context.Context, month time.Time) (
 // UpdateCategory sets the category of transaction id, marks it as corrected
 // by the user and learns the rule "this counterparty -> this category", so
 // the next transaction from the same counterparty gets the same category.
-// Both writes happen in one database transaction.
-func (s *TransactionService) UpdateCategory(ctx context.Context, id int64, code string) (Transaction, error) {
-	categoryID, err := s.categoryID(ctx, strings.TrimSpace(code))
+// Both writes happen in one database transaction. note says what the money
+// was for ("ăn trưa với khách"); an empty note clears the stored one.
+func (s *TransactionService) UpdateCategory(ctx context.Context, id int64, code, note string) (Transaction, error) {
+	code = strings.TrimSpace(code)
+	note, err := cleanNote(note)
+	if err != nil {
+		return Transaction{}, err
+	}
+	categoryID, err := s.categoryID(ctx, code)
 	if err != nil {
 		return Transaction{}, err
 	}
@@ -184,6 +203,7 @@ func (s *TransactionService) UpdateCategory(ctx context.Context, id int64, code 
 
 		err = repo.UpdateTransactionCategory(ctx, repository.UpdateTransactionCategoryParams{
 			CategoryID: sql.NullInt64{Int64: categoryID, Valid: true},
+			Note:       nullString(note),
 			ID:         id,
 		})
 		if err != nil {
@@ -248,6 +268,16 @@ func (s *TransactionService) categoryID(ctx context.Context, code string) (int64
 	return c.ID, nil
 }
 
+// cleanNote trims the user's note and checks it is at most MaxNoteLength
+// characters. An empty note clears the stored one.
+func cleanNote(note string) (string, error) {
+	note = strings.TrimSpace(note)
+	if utf8.RuneCountInString(note) > MaxNoteLength {
+		return "", ErrInvalidNote
+	}
+	return note, nil
+}
+
 // MonthRange returns [first day of t's month, first day of the next month).
 func MonthRange(t time.Time) (from, to time.Time) {
 	from = time.Date(t.Year(), t.Month(), 1, 0, 0, 0, 0, time.UTC)
@@ -293,6 +323,7 @@ func toTransaction(r repository.Transaction) Transaction {
 		ExternalRef:   ptrString(r.ExternalRef),
 		UserCorrected: r.UserCorrected,
 		CreatedAt:     r.CreatedAt,
+		Note:          ptrString(r.Note),
 	}
 }
 

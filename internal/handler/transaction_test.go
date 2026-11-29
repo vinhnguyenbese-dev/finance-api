@@ -29,7 +29,7 @@ func (f fakeTxService) ListByMonth(context.Context, time.Time) ([]service.Transa
 	return nil, f.err
 }
 
-func (f fakeTxService) UpdateCategory(_ context.Context, id int64, _ string) (service.Transaction, error) {
+func (f fakeTxService) UpdateCategory(_ context.Context, id int64, _, _ string) (service.Transaction, error) {
 	if f.err != nil {
 		return service.Transaction{}, f.err
 	}

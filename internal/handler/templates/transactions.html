@@ -1,0 +1,64 @@
+{{define "title"}}Giao dịch {{monthIn .Month}}{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <h1>Giao dịch {{monthIn .Month}}</h1>
+    <p class="muted sum">
+      <span>{{len .Rows}} giao dịch</span>
+      <span><span class="key key--in" aria-hidden="true"></span>Thu <span class="num">{{vnd .RowsIncome}}</span></span>
+      <span><span class="key key--out" aria-hidden="true"></span>Chi <span class="num">{{vnd .RowsExpense}}</span></span>
+    </p>
+  </div>
+  {{template "monthpick" .}}
+</div>
+
+{{template "notice" .Notice}}
+
+{{if .Rows}}
+<div class="card">
+<table class="tx">
+  <colgroup><col class="tx__c-date"><col><col class="tx__c-amt"><col class="tx__c-cat"><col class="tx__c-note"><col class="tx__c-act"></colgroup>
+  <thead>
+    <tr><th scope="col">Ngày</th><th scope="col">Mô tả</th><th scope="col" class="r">Số tiền</th><th scope="col">Danh mục</th><th scope="col">Ghi chú</th><th scope="col">Action</th></tr>
+  </thead>
+  <tbody>
+    {{range .Rows}}{{$row := .}}
+    {{/* One form per row, but its fields sit in three cells: the select and
+         the note join the form in the Action cell through form="row-ID". */}}
+    <tr>
+      <td class="tx__date">{{day .OccurredAt}}{{if .UserCorrected}}<span class="tag" title="Bạn đã sửa danh mục này">Đã sửa</span>{{else if .AIConfidence}}<span class="tag tag--ai" title="AI gợi ý, chắc {{.AIConfidence}}%">AI {{.AIConfidence}}%</span>{{end}}</td>
+      <td class="tx__main">
+        <span class="tx__desc" title="{{.Description}}">{{.Description}}</span>
+        {{with .Counterparty}}<span class="tx__cp">{{.}}</span>{{end}}
+      </td>
+      <td class="r num">{{if gt .Amount 0}}+{{end}}{{vnd .Amount}}</td>
+      <td class="tx__pick">
+        <label class="sr-only" for="cat-{{.ID}}">Danh mục của {{.Description}}</label>
+        <select id="cat-{{.ID}}" name="category" required form="row-{{.ID}}">
+          {{if not .CategoryCode}}<option value="" selected disabled>Chưa phân loại</option>{{end}}
+          {{range $.Categories}}<option value="{{.Code}}"{{if eq .Code $row.CategoryCode}} selected{{end}}>{{.Name}}</option>{{end}}
+        </select>
+      </td>
+      <td class="tx__note">
+        <label class="sr-only" for="note-{{.ID}}">Ghi chú: chi vào việc gì</label>
+        <input id="note-{{.ID}}" name="note" maxlength="255" autocomplete="off" placeholder="Ghi chú: chi vào việc gì" value="{{with .Note}}{{.}}{{end}}" form="row-{{.ID}}">
+      </td>
+      <td class="tx__act">
+        <form id="row-{{.ID}}" method="post" action="/ui/transactions/{{.ID}}/category">
+          <input type="hidden" name="month" value="{{$.MonthValue}}">
+          {{with $.Filter}}<input type="hidden" name="filter" value="{{.}}">{{end}}
+          <button class="btn btn--secondary btn--sm" type="submit">Lưu</button>
+        </form>
+      </td>
+    </tr>
+    {{end}}
+  </tbody>
+</table>
+</div>
+{{else if .Filter}}
+<p class="empty">Không có giao dịch nào thuộc danh mục này trong {{monthIn .Month}}.</p>
+{{else}}
+<p class="empty">Chưa có giao dịch nào trong {{monthIn .Month}}. <a class="link" href="/ui/import?month={{.MonthValue}}">Nhập sao kê hoặc thêm tay</a>.</p>
+{{end}}
+{{end}}

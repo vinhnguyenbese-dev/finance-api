@@ -4,6 +4,7 @@ import (
 	"context"
 	"database/sql"
 	"errors"
+	"strings"
 	"testing"
 	"time"
 
@@ -25,7 +26,7 @@ type fakeRepo struct {
 func newFakeRepo() *fakeRepo {
 	return &fakeRepo{
 		rows:       map[int64]repository.Transaction{},
-		categories: map[string]int64{"food": 1, "move": 2},
+		categories: map[string]int64{"food": 1, "move": 2, "other": 9},
 		rules:      map[string]int64{},
 	}
 }
@@ -48,6 +49,7 @@ func (f *fakeRepo) CreateTransaction(_ context.Context, p repository.CreateTrans
 	f.rows[f.nextID] = repository.Transaction{
 		ID: f.nextID, OccurredAt: p.OccurredAt, Amount: p.Amount, Description: p.Description,
 		Counterparty: p.Counterparty, CategoryID: p.CategoryID, AiConfidence: p.AiConfidence, Source: p.Source, ExternalRef: p.ExternalRef,
+		Note: p.Note,
 	}
 	return fakeResult{id: f.nextID}, nil
 }
@@ -94,6 +96,7 @@ func (f *fakeRepo) UpdateTransactionCategory(_ context.Context, p repository.Upd
 	}
 	r := f.rows[p.ID]
 	r.CategoryID = p.CategoryID
+	r.Note = p.Note
 	r.UserCorrected = true
 	f.rows[p.ID] = r
 	return nil
@@ -281,7 +284,7 @@ func TestTransactionServiceUpdateCategory(t *testing.T) {
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			got, err := svc.UpdateCategory(ctx, tt.id, tt.code)
+			got, err := svc.UpdateCategory(ctx, tt.id, tt.code, "")
 			if !errors.Is(err, tt.wantErr) {
 				t.Fatalf("err = %v, want %v", err, tt.wantErr)
 			}
@@ -343,7 +346,7 @@ func TestUpdateCategoryLearnsRule(t *testing.T) {
 		t.Fatal(err)
 	}
 
-	if _, err := svc.UpdateCategory(ctx, tx.ID, "food"); err != nil {
+	if _, err := svc.UpdateCategory(ctx, tx.ID, "food", ""); err != nil {
 		t.Fatal(err)
 	}
 	if got := repo.rules["GRAB FOOD"]; got != 1 {
@@ -362,7 +365,7 @@ func TestUpdateCategoryRollsBackOnError(t *testing.T) {
 
 	ruleErr := errors.New("disk full")
 	repo.failRule = ruleErr // the second write of the transaction fails
-	if _, err := svc.UpdateCategory(ctx, tx.ID, "food"); !errors.Is(err, ruleErr) {
+	if _, err := svc.UpdateCategory(ctx, tx.ID, "food", ""); !errors.Is(err, ruleErr) {
 		t.Fatalf("err = %v, want %v", err, ruleErr)
 	}
 
@@ -401,4 +404,62 @@ func TestTransactionServiceStoresAIConfidence(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestTransactionServiceNote(t *testing.T) {
+	ctx := context.Background()
+	long := strings.Repeat("ă", MaxNoteLength+1) // counted in characters, not bytes
+
+	t.Run("update keeps the note with any category", func(t *testing.T) {
+		svc := newTestService(newFakeRepo(), nil)
+		tx, _ := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "x"})
+		for _, code := range []string{"food", "other"} {
+			got, err := svc.UpdateCategory(ctx, tx.ID, code, "  ăn trưa với khách  ")
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Note == nil || *got.Note != "ăn trưa với khách" {
+				t.Errorf("%s: Note = %v, want ăn trưa với khách", code, got.Note)
+			}
+		}
+
+		// An empty note clears it.
+		got, err := svc.UpdateCategory(ctx, tx.ID, "food", " ")
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got.Note != nil {
+			t.Errorf("Note = %q, want none", *got.Note)
+		}
+	})
+
+	t.Run("create keeps the note, categorized or not", func(t *testing.T) {
+		svc := newTestService(newFakeRepo(), nil)
+		food, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "x", CategoryCode: "food", Note: "ăn trưa"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		none, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "y", Note: "học phí"})
+		if err != nil {
+			t.Fatal(err)
+		}
+		if food.Note == nil || *food.Note != "ăn trưa" || none.Note == nil || *none.Note != "học phí" {
+			t.Errorf("food.Note = %v, none.Note = %v; want ăn trưa and học phí", food.Note, none.Note)
+		}
+	})
+
+	t.Run("too long", func(t *testing.T) {
+		svc := newTestService(newFakeRepo(), nil)
+		tx, _ := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "x"})
+		if _, err := svc.UpdateCategory(ctx, tx.ID, "food", long); !errors.Is(err, ErrInvalidNote) {
+			t.Errorf("update err = %v, want ErrInvalidNote", err)
+		}
+		_, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "x", Note: long})
+		if !errors.Is(err, ErrInvalidNote) {
+			t.Errorf("create err = %v, want ErrInvalidNote", err)
+		}
+		if _, err := svc.UpdateCategory(ctx, tx.ID, "food", long[:len(long)-len("ă")]); err != nil {
+			t.Errorf("%d characters: err = %v, want ok", MaxNoteLength, err)
+		}
+	})
 }

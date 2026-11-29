@@ -39,7 +39,8 @@ func errorStatus(c *gin.Context, err error) (int, string) {
 		errors.Is(err, service.ErrInvalidDescription),
 		errors.Is(err, service.ErrInvalidSource),
 		errors.Is(err, service.ErrUnknownCategory),
-		errors.Is(err, service.ErrInvalidInput):
+		errors.Is(err, service.ErrInvalidInput),
+		errors.Is(err, service.ErrInvalidNote):
 		return http.StatusBadRequest, err.Error()
 	default:
 		slog.ErrorContext(c.Request.Context(), "request failed",
