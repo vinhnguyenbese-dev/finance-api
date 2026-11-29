@@ -1,0 +1,12 @@
+# Cấu hình cho tool sqlc. Chỉ đọc khi chạy `sqlc generate`, app không đọc file này.
+# Không chứa secret: sqlc chỉ đọc file .sql, không kết nối DB.
+version: "2"
+sql:
+  - engine: "mysql"              # parse SQL theo cú pháp MySQL
+    schema: "migrations"         # đọc CREATE TABLE từ migration (file .down.sql được bỏ qua)
+    queries: "db/query"          # mỗi `-- name: X :kiểu` sinh một hàm Go
+    gen:
+      go:
+        package: "repository"        # tên package Go được sinh
+        out: "internal/repository"   # code sinh ra nằm ở đây, KHÔNG sửa tay
+        emit_empty_slices: true      # :many không có dòng nào trả về [] thay vì nil (JSON ra [] thay vì null)
