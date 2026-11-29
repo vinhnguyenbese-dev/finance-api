@@ -1,4 +1,6 @@
-# Local MySQL for development. Values come from .env (see .env.example).
+# Full stack: MySQL -> migrations -> API. Values come from .env (see .env.example).
+#   docker compose up -d          # everything
+#   docker compose up -d mysql    # only the database, for `go run ./cmd/api` on the host
 services:
   mysql:
     image: mysql:8.4
@@ -10,7 +12,7 @@ services:
       MYSQL_ROOT_PASSWORD: ${MYSQL_ROOT_PASSWORD}
     ports:
       # 127.0.0.1 only: without it Docker publishes MySQL on every network interface (LAN, Wi-Fi).
-      - "127.0.0.1:3306:3306"
+      - "127.0.0.1:${MYSQL_PORT:-3306}:3306"
     volumes:
       - mysql-data:/var/lib/mysql
     healthcheck:
@@ -21,6 +23,42 @@ services:
       timeout: 3s
       retries: 10
       start_period: 30s
+
+  # Runs `migrate up` once, then exits. The API starts only if it succeeded.
+  migrate:
+    image: migrate/migrate:v4.18.3
+    depends_on:
+      mysql:
+        condition: service_healthy
+    volumes:
+      - ./migrations:/migrations:ro
+    command:
+      - "-path=/migrations"
+      - "-database=mysql://${MYSQL_USER}:${MYSQL_PASSWORD}@tcp(mysql:3306)/${MYSQL_DATABASE}?multiStatements=true"
+      - "up"
+    restart: "no"
+
+  api:
+    build: .
+    restart: unless-stopped
+    depends_on:
+      migrate:
+        condition: service_completed_successfully
+    environment:
+      PORT: "8080"
+      # Inside the compose network MySQL is reached by its service name, not localhost.
+      DB_DSN: "${MYSQL_USER}:${MYSQL_PASSWORD}@tcp(mysql:3306)/${MYSQL_DATABASE}?parseTime=true"
+      SUMMARY_INTERVAL: ${SUMMARY_INTERVAL:-1h}
+      # Ollama runs on the host machine, not in a container.
+      OLLAMA_URL: ${OLLAMA_DOCKER_URL:-}
+      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
+      OLLAMA_TIMEOUT: ${OLLAMA_TIMEOUT:-5s}
+      AI_MIN_CONFIDENCE: ${AI_MIN_CONFIDENCE:-70}
+    extra_hosts:
+      # Makes host.docker.internal work on Linux too (Docker Desktop has it built in).
+      - "host.docker.internal:host-gateway"
+    ports:
+      - "127.0.0.1:${API_PORT:-8080}:8080"
 
 volumes:
   mysql-data:
