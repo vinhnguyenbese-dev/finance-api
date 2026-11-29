@@ -11,6 +11,24 @@ type Keyword struct {
 	Code string
 }
 
+// DefaultTags are short tags the user writes in a transfer note ("fd com
+// trua") to pick the category directly. They run first in the chain, before
+// learned rules: a tag is chosen per transaction, so it must beat a rule
+// learned for the whole counterparty (one person, "fd" one day, "mv" the
+// next). None is a Vietnamese syllable once accents are removed; "OTH", not
+// "OT", because "tien OT" (overtime) is common. Salary has no tag: the
+// employer writes that note, and the keyword LUONG covers it.
+var DefaultTags = []Keyword{
+	{"FD", CodeFood},
+	{"MV", CodeMove},
+	{"BL", CodeBill},
+	{"SPP", CodeShop},
+	{"HL", CodeHealth},
+	{"ET", CodeEntertainment},
+	{"TF", CodeTransfer},
+	{"OTH", CodeOther},
+}
+
 // DefaultKeywords is ordered by priority: the first match wins. A slice, not
 // a map, because Go iterates maps in random order, so with "GRAB FOOD" the
 // result would change between runs. Longer, more specific phrases go first.

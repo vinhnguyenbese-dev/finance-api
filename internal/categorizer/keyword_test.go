@@ -2,6 +2,7 @@ package categorizer
 
 import (
 	"context"
+	"strings"
 	"testing"
 )
 
@@ -51,6 +52,46 @@ func TestNormalize(t *testing.T) {
 	for in, want := range tests {
 		if got := Normalize(in); got != want {
 			t.Errorf("Normalize(%q) = %q, want %q", in, got, want)
+		}
+	}
+}
+
+func TestDefaultTags(t *testing.T) {
+	k := NewKeywordCategorizer(DefaultTags)
+
+	tests := []struct {
+		name string
+		in   Input
+		want string // "" = no match
+	}{
+		{name: "tag at the start of the note", in: Input{Description: "fd com trua"}, want: CodeFood},
+		{name: "upper case", in: Input{Description: "MV do xang"}, want: CodeMove},
+		{name: "inside bank text with dots", in: Input{Description: "MBVCB.1234567.fd com trua.CT tu 0123 NGUYEN VAN A"}, want: CodeFood},
+		{name: "whole words only: FDX is not FD", in: Input{Description: "FDX 123"}, want: ""},
+		{name: "OT (overtime) is not a tag", in: Input{Description: "tien OT thang 11"}, want: ""},
+		{name: "no tag", in: Input{Description: "Chuyen tien toi NGUYEN VAN A"}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := k.Categorize(context.Background(), tt.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Code != tt.want {
+				t.Fatalf("Code = %q, want %q", got.Code, tt.want)
+			}
+		})
+	}
+
+	// Every tag is stored normalized and finds its own category, so a typo in
+	// the list (lower case, a space) fails here instead of never matching.
+	for _, tag := range DefaultTags {
+		if Normalize(tag.Word) != " "+tag.Word+" " {
+			t.Errorf("tag %q is not normalized", tag.Word)
+		}
+		got, _ := k.Categorize(context.Background(), Input{Description: "chuyen " + strings.ToLower(tag.Word) + " 50k"})
+		if got.Code != tag.Code {
+			t.Errorf("tag %q: Code = %q, want %q", tag.Word, got.Code, tag.Code)
 		}
 	}
 }

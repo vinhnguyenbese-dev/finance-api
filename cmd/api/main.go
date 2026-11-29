@@ -155,13 +155,10 @@ func summaryTx(db *sql.DB) service.SummaryTxFunc {
 	}
 }
 
-// newCategorizer builds the chain, cheapest first: learned rules (they win
-// over default keywords), keywords, then the AI when OLLAMA_URL is set.
+// newCategorizer builds the chain, cheapest first: tags written in the
+// transfer note, learned rules, keywords, then the AI when OLLAMA_URL is set.
 func newCategorizer(cfg config.Config, queries *repository.Queries) categorizer.Categorizer {
-	chain := categorizer.Chain{
-		categorizer.NewRuleCategorizer(queries),
-		categorizer.NewKeywordCategorizer(categorizer.DefaultKeywords),
-	}
+	chain := categorizer.NewDefaultChain(queries)
 	if cfg.OllamaURL != "" {
 		chain = append(chain, categorizer.NewOllamaCategorizer(categorizer.OllamaConfig{
 			BaseURL:       cfg.OllamaURL,

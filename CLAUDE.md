@@ -62,9 +62,10 @@ migrations/  db/seed/ (chỉ dữ liệu mẫu)
 - Không đưa dữ liệu tài chính thật vào repo; secrets để trong `.env` (commit `.env.example`).
 
 ## Categorizer: chạy theo thứ tự rẻ đến đắt
-1. `category_rules` (đã học từ những lần sửa). Đứng **trước** từ khoá (quyết định ở T09): nếu người dùng đã sửa "GRAB FOOD" sang Ăn uống thì luật đã học phải thắng từ khoá mặc định `GRAB`; để từ khoá trước thì luật không bao giờ được dùng.
-2. Từ khoá (GRAB → Di chuyển, CIRCLE K → Ăn uống, ...)
-3. LLM qua Ollama: chỉ gọi khi 1 và 2 không có kết quả; trả về danh mục kèm confidence; confidence thấp thì để người dùng chọn.
+1. Tag người dùng tự ghi trong nội dung chuyển khoản (`fd` → food, `mv` → move, ..., danh sách `DefaultTags`). Đứng **trước** `category_rules` (quyết định ngày 29/11/2026): tag được chọn cho từng giao dịch, còn luật học theo cả counterparty, nên khi cùng một người lúc ghi `fd`, lúc ghi `mv` thì tag phải thắng.
+2. `category_rules` (đã học từ những lần sửa). Đứng **trước** từ khoá (quyết định ở T09): nếu người dùng đã sửa "GRAB FOOD" sang Ăn uống thì luật đã học phải thắng từ khoá mặc định `GRAB`; để từ khoá trước thì luật không bao giờ được dùng.
+3. Từ khoá (GRAB → Di chuyển, CIRCLE K → Ăn uống, ...)
+4. LLM qua Ollama: chỉ gọi khi 1, 2 và 3 không có kết quả; trả về danh mục kèm confidence; confidence thấp thì để người dùng chọn. Hiện đang tắt (`OLLAMA_URL` để trống trong `.env`).
 
 Bắt buộc có timeout bằng `context` và fallback khi AI lỗi/chậm. Chỉ gửi cho AI phần mô tả cần thiết. Khi chạy trong Docker, API gọi Ollama trên máy host qua `host.docker.internal`.
 

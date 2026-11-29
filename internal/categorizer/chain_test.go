@@ -122,3 +122,30 @@ func TestRuleCategorizer(t *testing.T) {
 		}
 	}
 }
+
+func TestNewDefaultChain(t *testing.T) {
+	chain := NewDefaultChain(fakeRules{"NGUYEN THI LOAN": CodeFood})
+
+	tests := []struct {
+		name string
+		in   Input
+		want string
+	}{
+		{name: "tag beats learned rule", in: Input{Counterparty: "Nguyen Thi Loan", Description: "mv tien xang"}, want: CodeMove},
+		{name: "no tag: learned rule", in: Input{Counterparty: "Nguyen Thi Loan", Description: "chuyen tien"}, want: CodeFood},
+		{name: "tag beats keyword GRAB", in: Input{Description: "GRAB fd 12345"}, want: CodeFood},
+		{name: "no tag, no rule: keyword", in: Input{Description: "GRAB 12345"}, want: CodeMove},
+		{name: "nothing found", in: Input{Description: "chuyen tien"}, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := chain.Categorize(context.Background(), tt.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Code != tt.want {
+				t.Errorf("Code = %q, want %q", got.Code, tt.want)
+			}
+		})
+	}
+}
