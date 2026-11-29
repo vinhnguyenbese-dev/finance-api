@@ -12,4 +12,5 @@ var (
 	ErrInvalidSource      = errors.New("source must be manual, csv or xlsx")
 	ErrUnknownCategory    = errors.New("unknown category")
 	ErrDuplicate          = errors.New("transaction already imported")
+	ErrInvalidInput       = errors.New("invalid input")
 )

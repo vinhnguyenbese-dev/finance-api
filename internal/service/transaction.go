@@ -22,7 +22,16 @@ type TransactionRepo interface {
 	CreateTransaction(ctx context.Context, arg repository.CreateTransactionParams) (sql.Result, error)
 	GetTransaction(ctx context.Context, id int64) (repository.Transaction, error)
 	ListTransactionsByDateRange(ctx context.Context, arg repository.ListTransactionsByDateRangeParams) ([]repository.Transaction, error)
+	UpdateTransactionCategory(ctx context.Context, arg repository.UpdateTransactionCategoryParams) error
 	GetCategoryByCode(ctx context.Context, code string) (repository.Category, error)
+	ListCategories(ctx context.Context) ([]repository.Category, error)
+}
+
+// Category is a reporting bucket such as "Ăn uống".
+type Category struct {
+	ID   int64
+	Code string // fixed code used by Go code: food, move, ...
+	Name string // display name
 }
 
 // Transaction is the service's view of a stored transaction.
@@ -127,6 +136,40 @@ func (s *TransactionService) ListByMonth(ctx context.Context, month time.Time) (
 	out := make([]Transaction, 0, len(rows))
 	for _, r := range rows {
 		out = append(out, toTransaction(r))
+	}
+	return out, nil
+}
+
+// UpdateCategory sets the category of transaction id to the category with
+// code, marks it as corrected by the user and returns the updated transaction.
+func (s *TransactionService) UpdateCategory(ctx context.Context, id int64, code string) (Transaction, error) {
+	categoryID, err := s.categoryID(ctx, strings.TrimSpace(code))
+	if err != nil {
+		return Transaction{}, err
+	}
+	if _, err := s.Get(ctx, id); err != nil {
+		return Transaction{}, err
+	}
+
+	err = s.repo.UpdateTransactionCategory(ctx, repository.UpdateTransactionCategoryParams{
+		CategoryID: sql.NullInt64{Int64: categoryID, Valid: true},
+		ID:         id,
+	})
+	if err != nil {
+		return Transaction{}, fmt.Errorf("update category of transaction %d: %w", id, err)
+	}
+	return s.Get(ctx, id)
+}
+
+// Categories returns every category, in creation order.
+func (s *TransactionService) Categories(ctx context.Context) ([]Category, error) {
+	rows, err := s.repo.ListCategories(ctx)
+	if err != nil {
+		return nil, fmt.Errorf("list categories: %w", err)
+	}
+	out := make([]Category, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, Category{ID: r.ID, Code: r.Code, Name: r.Name})
 	}
 	return out, nil
 }

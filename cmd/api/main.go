@@ -12,6 +12,8 @@ import (
 	"github.com/joho/godotenv"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/config"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/handler"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/repository"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/service"
 )
 
 func main() {
@@ -31,7 +33,14 @@ func main() {
 	}
 	defer db.Close()
 
-	r := newRouter(handler.NewHealthHandler(db))
+	// Wiring: repository -> service -> handler -> router.
+	queries := repository.New(db)
+	txService := service.NewTransactionService(queries)
+
+	r := newRouter(
+		handler.NewHealthHandler(db),
+		handler.NewTransactionHandler(txService),
+	)
 
 	if err := r.Run(":" + cfg.Port); err != nil {
 		log.Fatalf("server stopped: %v", err)

@@ -86,6 +86,24 @@ func (f *fakeRepo) GetCategoryByCode(_ context.Context, code string) (repository
 	return repository.Category{ID: id, Code: code}, nil
 }
 
+func (f *fakeRepo) UpdateTransactionCategory(_ context.Context, p repository.UpdateTransactionCategoryParams) error {
+	if f.failWith != nil {
+		return f.failWith
+	}
+	r := f.rows[p.ID]
+	r.CategoryID = p.CategoryID
+	r.UserCorrected = true
+	f.rows[p.ID] = r
+	return nil
+}
+
+func (f *fakeRepo) ListCategories(context.Context) ([]repository.Category, error) {
+	if f.failWith != nil {
+		return nil, f.failWith
+	}
+	return []repository.Category{{ID: 1, Code: "food"}, {ID: 2, Code: "move"}}, nil
+}
+
 func date(s string) time.Time {
 	t, err := time.Parse("2006-01-02", s)
 	if err != nil {
@@ -201,3 +219,34 @@ func TestTransactionServiceListByMonth(t *testing.T) {
 }
 
 func ptr[T any](v T) *T { return &v }
+
+func TestTransactionServiceUpdateCategory(t *testing.T) {
+	ctx := context.Background()
+	svc := NewTransactionService(newFakeRepo())
+	tx, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "GRAB"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	tests := []struct {
+		name    string
+		id      int64
+		code    string
+		wantErr error
+	}{
+		{name: "ok", id: tx.ID, code: "move"},
+		{name: "unknown transaction", id: 999, code: "move", wantErr: ErrNotFound},
+		{name: "unknown category", id: tx.ID, code: "nope", wantErr: ErrUnknownCategory},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := svc.UpdateCategory(ctx, tt.id, tt.code)
+			if !errors.Is(err, tt.wantErr) {
+				t.Fatalf("err = %v, want %v", err, tt.wantErr)
+			}
+			if tt.wantErr == nil && (got.CategoryID == nil || *got.CategoryID != 2 || !got.UserCorrected) {
+				t.Errorf("got %+v, want category 2 and user_corrected", got)
+			}
+		})
+	}
+}
