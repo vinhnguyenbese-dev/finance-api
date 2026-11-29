@@ -27,6 +27,8 @@ var DefaultTags = []Keyword{
 	{"ET", CodeEntertainment},
 	{"TF", CodeTransfer},
 	{"OTH", CodeOther},
+	{"DPT", CodeDebt},
+	{"INVT", CodeInvest},
 }
 
 // DefaultKeywords is ordered by priority: the first match wins. A slice, not

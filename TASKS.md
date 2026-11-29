@@ -383,6 +383,7 @@ Học Go bằng cách làm chính app này. Không có bài tập riêng: mỗi 
 - Tag danh mục ghi trong nội dung chuyển khoản (`fd`, `mv`, ...), chạy trước luật đã học. *(Đã làm ở T21: `DefaultTags`, `categorizer.NewDefaultChain`.)*
 - Sidebar và tách `/ui` thành 3 trang: Tổng quan, Giao dịch (lọc theo danh mục), Nhập dữ liệu. *(Đã làm ở T22.)*
 - Ghi chú cho mỗi giao dịch: tiền chi vào việc gì (cột `note`, migration 000004), nhập trên trang web hoặc qua API. *(Đã làm ở T23.)*
+- Danh mục Nợ (`debt`, tag `dpt`) và Đầu tư (`invest`, tag `invt`). *(Đã làm ở T24.)*
 
 ## Không làm trước 7/12 (giai đoạn 2)
 

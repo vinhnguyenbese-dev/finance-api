@@ -15,7 +15,9 @@ INSERT INTO categories (code, name) VALUES
     ('entertainment', 'Giải trí'),
     ('salary',        'Lương'),
     ('transfer',      'Chuyển tiền'),
-    ('other',         'Khác') AS new
+    ('other',         'Khác'),
+    ('debt',          'Nợ'),
+    ('invest',        'Đầu tư') AS new
 ON DUPLICATE KEY UPDATE name = new.name;
 
 -- Giao dịch giả. Âm = chi, dương = thu. external_ref giả để chạy lại không bị trùng.
