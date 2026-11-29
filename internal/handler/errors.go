@@ -19,24 +19,31 @@ func badRequest(c *gin.Context, msg string) {
 	c.JSON(http.StatusBadRequest, errorResponse{Error: msg})
 }
 
-// writeError is the one place that turns a service error into an HTTP status.
-// Unknown errors (database, network, ...) are logged and hidden behind a 500.
+// writeError answers a service error as JSON with the status errorStatus picks.
 func writeError(c *gin.Context, err error) {
+	status, msg := errorStatus(c, err)
+	c.JSON(status, errorResponse{Error: msg})
+}
+
+// errorStatus is the one place that turns a service error into an HTTP status
+// and a message safe to show the client; the JSON API and the web pages share it.
+// Unknown errors (database, network, ...) are logged and hidden behind a 500.
+func errorStatus(c *gin.Context, err error) (int, string) {
 	switch {
 	case errors.Is(err, service.ErrNotFound):
-		c.JSON(http.StatusNotFound, errorResponse{Error: err.Error()})
+		return http.StatusNotFound, err.Error()
 	case errors.Is(err, service.ErrDuplicate):
-		c.JSON(http.StatusConflict, errorResponse{Error: err.Error()})
+		return http.StatusConflict, err.Error()
 	case errors.Is(err, service.ErrInvalidAmount),
 		errors.Is(err, service.ErrInvalidDate),
 		errors.Is(err, service.ErrInvalidDescription),
 		errors.Is(err, service.ErrInvalidSource),
 		errors.Is(err, service.ErrUnknownCategory),
 		errors.Is(err, service.ErrInvalidInput):
-		c.JSON(http.StatusBadRequest, errorResponse{Error: err.Error()})
+		return http.StatusBadRequest, err.Error()
 	default:
 		slog.ErrorContext(c.Request.Context(), "request failed",
 			"method", c.Request.Method, "path", c.FullPath(), "err", err)
-		c.JSON(http.StatusInternalServerError, errorResponse{Error: "internal error"})
+		return http.StatusInternalServerError, "internal error"
 	}
 }

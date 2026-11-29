@@ -84,8 +84,8 @@ func TestPercent(t *testing.T) {
 		{1, 3, 33.3}, {2, 3, 66.7}, {1, 1, 100}, {0, 5, 0}, {5, 0, 0},
 	}
 	for _, tt := range tests {
-		if got := percent(tt.part, tt.total); got != tt.want {
-			t.Errorf("percent(%d, %d) = %v, want %v", tt.part, tt.total, got, tt.want)
+		if got := Percent(tt.part, tt.total); got != tt.want {
+			t.Errorf("Percent(%d, %d) = %v, want %v", tt.part, tt.total, got, tt.want)
 		}
 	}
 }

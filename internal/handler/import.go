@@ -2,8 +2,10 @@ package handler
 
 import (
 	"context"
+	"errors"
 	"fmt"
 	"io"
+	"mime/multipart"
 	"net/http"
 	"path/filepath"
 	"strings"
@@ -54,21 +56,14 @@ type rowErrorOutput struct {
 // @Failure      500   {object}  errorResponse
 // @Router       /imports [post]
 func (h *ImportHandler) Import(c *gin.Context) {
-	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxImportSize+1<<20)
-	fh, err := c.FormFile("file")
-	if err != nil {
-		badRequest(c, `upload the statement as multipart form field "file"`)
+	f, format, err := openUpload(c)
+	var bad uploadError
+	if errors.As(err, &bad) {
+		badRequest(c, bad.msg)
 		return
 	}
-	if fh.Size > maxImportSize {
-		badRequest(c, fmt.Sprintf("file is larger than %d MB", maxImportSize>>20))
-		return
-	}
-	format := strings.TrimPrefix(strings.ToLower(filepath.Ext(fh.Filename)), ".")
-
-	f, err := fh.Open()
 	if err != nil {
-		writeError(c, fmt.Errorf("open upload: %w", err))
+		writeError(c, err)
 		return
 	}
 	defer f.Close()
@@ -84,4 +79,35 @@ func (h *ImportHandler) Import(c *gin.Context) {
 		out.Errors = append(out.Errors, rowErrorOutput{Line: e.Line, Error: e.Message})
 	}
 	c.JSON(http.StatusOK, out)
+}
+
+// uploadError is a mistake in the upload itself (no file, too large): the
+// client can fix it, so it is answered with 400. msg is the JSON API's
+// English message; the web page writes its own from tooLarge.
+type uploadError struct {
+	msg      string
+	tooLarge bool
+}
+
+func (e uploadError) Error() string { return e.msg }
+
+// openUpload opens the statement sent as multipart field "file" (at most
+// maxImportSize) and returns it with its format, the lower-case extension
+// without the dot. The JSON API and the web page share it. The caller closes f.
+func openUpload(c *gin.Context) (f multipart.File, format string, err error) {
+	c.Request.Body = http.MaxBytesReader(c.Writer, c.Request.Body, maxImportSize+1<<20)
+	fh, err := c.FormFile("file")
+	if err != nil {
+		return nil, "", uploadError{msg: `upload the statement as multipart form field "file"`}
+	}
+	if fh.Size > maxImportSize {
+		return nil, "", uploadError{msg: fmt.Sprintf("file is larger than %d MB", maxImportSize>>20), tooLarge: true}
+	}
+	format = strings.TrimPrefix(strings.ToLower(filepath.Ext(fh.Filename)), ".")
+
+	f, err = fh.Open()
+	if err != nil {
+		return nil, "", fmt.Errorf("open upload: %w", err)
+	}
+	return f, format, nil
 }
