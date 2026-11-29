@@ -31,6 +31,8 @@ var DefaultOptions = []Option{
 	{CodeSalary, "Lương"},
 	{CodeTransfer, "Chuyển tiền"},
 	{CodeOther, "Khác"},
+	{CodeDebt, "Nợ"},
+	{CodeInvest, "Đầu tư"},
 }
 
 // OllamaConfig configures OllamaCategorizer.

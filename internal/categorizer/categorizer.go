@@ -24,6 +24,8 @@ const (
 	CodeSalary        = "salary"
 	CodeTransfer      = "transfer"
 	CodeOther         = "other"
+	CodeDebt          = "debt"   // borrowing, lending, and paying back
+	CodeInvest        = "invest" // money put into savings, stocks, gold, ...
 )
 
 // Who produced a Result.

@@ -122,9 +122,10 @@ flowchart LR
   generic `GRAB → move` keyword must not win again.
 - **Tags in the transfer note.** A short tag written in the note when sending
   money (`fd com trua`) picks the category on import: `fd` food, `mv` move,
-  `bl` bill, `spp` shop, `hl` health, `et` entertainment, `tf` transfer, and
-  `oth` other. Tags run before learned rules because they are chosen per
-  transaction: the same person can get `fd` one day and `mv` the next.
+  `bl` bill, `spp` shop, `hl` health, `et` entertainment, `tf` transfer, `oth`
+  other, `dpt` debt, and `invt` invest. Tags run before learned rules because
+  they are chosen per transaction: the same person can get `fd` one day and
+  `mv` the next.
 - **Learning is atomic.** Correcting a category updates the transaction and
   upserts the rule in one DB transaction.
 - **AI is optional and can't break a request.** Ollama gets only the
