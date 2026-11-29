@@ -54,6 +54,7 @@ type transactionResponse struct {
 	Description   string  `json:"description"`
 	Counterparty  *string `json:"counterparty"`
 	CategoryID    *int64  `json:"category_id"`
+	AIConfidence  *int    `json:"ai_confidence"` // set when the category was suggested by AI
 	Source        string  `json:"source"`
 	ExternalRef   *string `json:"external_ref"`
 	UserCorrected bool    `json:"user_corrected"`
@@ -156,6 +157,7 @@ func toTransactionResponse(tx service.Transaction) transactionResponse {
 		Description:   tx.Description,
 		Counterparty:  tx.Counterparty,
 		CategoryID:    tx.CategoryID,
+		AIConfidence:  tx.AIConfidence,
 		Source:        tx.Source,
 		ExternalRef:   tx.ExternalRef,
 		UserCorrected: tx.UserCorrected,
