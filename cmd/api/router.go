@@ -2,6 +2,7 @@ package main
 
 import (
 	"log/slog"
+	"net/http"
 	"os"
 	"time"
 
@@ -13,13 +14,20 @@ import (
 )
 
 // newRouter registers every route of the API in one place.
-func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, imp *handler.ImportHandler, stats *handler.StatsHandler) *gin.Engine {
+func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, imp *handler.ImportHandler, stats *handler.StatsHandler, web *handler.WebHandler) *gin.Engine {
 	// Release mode unless GIN_MODE says otherwise: no debug route dump on stdout.
 	if os.Getenv(gin.EnvGinMode) == "" {
 		gin.SetMode(gin.ReleaseMode)
 	}
 	r := gin.New()
-	r.Use(requestLogger(), gin.Recovery())
+	r.Use(requestLogger(), gin.Recovery(), handler.CrossOriginGuard())
+
+	// Web page: the same services as the JSON API, rendered as HTML.
+	r.GET("/", func(c *gin.Context) { c.Redirect(http.StatusFound, "/ui") })
+	r.GET("/ui", web.Index)
+	r.POST("/ui/transactions", web.Create)
+	r.POST("/ui/transactions/:id/category", web.UpdateCategory)
+	r.POST("/ui/imports", web.Import)
 
 	r.GET("/health", health.Health)
 

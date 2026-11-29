@@ -97,16 +97,16 @@ func (s *StatsService) ByCategory(ctx context.Context, month time.Time) ([]Categ
 			Code:       r.Code.String,
 			Name:       name,
 			Expense:    r.Expense,
-			Percent:    percent(r.Expense, total),
+			Percent:    Percent(r.Expense, total),
 		})
 	}
 	return out, nil
 }
 
-// percent returns part/total in percent, rounded to one decimal. The
+// Percent returns part/total in percent, rounded to one decimal. The
 // rounding is done on integers (tenths of a percent); the float is only the
 // final display value, never used for money.
-func percent(part, total int64) float64 {
+func Percent(part, total int64) float64 {
 	if total <= 0 {
 		return 0
 	}
