@@ -1,0 +1,56 @@
+package categorizer
+
+import (
+	"context"
+	"testing"
+)
+
+func TestKeywordCategorizer(t *testing.T) {
+	k := NewKeywordCategorizer(DefaultKeywords)
+
+	tests := []struct {
+		name string
+		in   Input
+		want string // "" = no match
+	}{
+		{name: "grab ride", in: Input{Description: "GRAB*TRIP 12345"}, want: CodeMove},
+		{name: "grab food beats grab", in: Input{Description: "GRAB FOOD don hang"}, want: CodeFood},
+		{name: "lower case", in: Input{Description: "thanh toan circle k quan 1"}, want: CodeFood},
+		{name: "vietnamese with accents", in: Input{Description: "Cơm trưa văn phòng"}, want: CodeFood},
+		{name: "đ is matched as D", in: Input{Description: "Thanh toán tiền điện tháng 10"}, want: CodeBill},
+		{name: "match in counterparty only", in: Input{Description: "thanh toan QR", Counterparty: "Highlands Coffee"}, want: CodeFood},
+		{name: "salary", in: Input{Description: "CTY TNHH DEMO chi luong thang 10"}, want: CodeSalary},
+		{name: "whole words only: BE is not BENH VIEN", in: Input{Description: "Bệnh viện Đa khoa"}, want: CodeHealth},
+		{name: "whole words only: COM is not COMPANY", in: Input{Description: "COMPANY ABC"}, want: ""},
+		{name: "no match", in: Input{Description: "Chuyen tien toi NGUYEN VAN A"}, want: ""},
+		{name: "empty input", in: Input{}, want: ""},
+	}
+
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			got, err := k.Categorize(context.Background(), tt.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if got.Code != tt.want {
+				t.Fatalf("Code = %q, want %q", got.Code, tt.want)
+			}
+			if got.Found() && (got.By != ByKeyword || got.Confidence != 100) {
+				t.Errorf("got %+v, want By=keyword, Confidence=100", got)
+			}
+		})
+	}
+}
+
+func TestNormalize(t *testing.T) {
+	tests := map[string]string{
+		"Grab*Trip":       " GRAB TRIP ",
+		"  Tiền   điện  ": " TIEN DIEN ",
+		"":                " ",
+	}
+	for in, want := range tests {
+		if got := Normalize(in); got != want {
+			t.Errorf("Normalize(%q) = %q, want %q", in, got, want)
+		}
+	}
+}

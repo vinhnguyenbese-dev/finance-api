@@ -10,6 +10,7 @@ import (
 
 	_ "github.com/go-sql-driver/mysql" // registers the "mysql" driver for database/sql
 	"github.com/joho/godotenv"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/categorizer"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/config"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/handler"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/repository"
@@ -35,7 +36,7 @@ func main() {
 
 	// Wiring: repository -> service -> handler -> router.
 	queries := repository.New(db)
-	txService := service.NewTransactionService(queries)
+	txService := service.NewTransactionService(queries, categorizer.NewKeywordCategorizer(categorizer.DefaultKeywords))
 
 	r := newRouter(
 		handler.NewHealthHandler(db),

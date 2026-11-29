@@ -8,6 +8,7 @@ import (
 	"time"
 
 	"github.com/go-sql-driver/mysql"
+	"github.com/vinhnguyenbese-dev/finance-api/internal/categorizer"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/repository"
 )
 
@@ -134,7 +135,7 @@ func TestTransactionServiceCreate(t *testing.T) {
 
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
-			svc := NewTransactionService(newFakeRepo())
+			svc := NewTransactionService(newFakeRepo(), nil)
 			in := valid
 			tt.mutate(&in)
 
@@ -157,7 +158,7 @@ func TestTransactionServiceCreate(t *testing.T) {
 }
 
 func TestTransactionServiceCreateDuplicate(t *testing.T) {
-	svc := NewTransactionService(newFakeRepo())
+	svc := NewTransactionService(newFakeRepo(), nil)
 	in := CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: 1, Description: "x", Source: "csv", ExternalRef: "R1"}
 
 	if _, err := svc.Create(context.Background(), in); err != nil {
@@ -172,7 +173,7 @@ func TestTransactionServiceDBErrorIsWrapped(t *testing.T) {
 	dbErr := errors.New("connection refused")
 	repo := newFakeRepo()
 	repo.failWith = dbErr
-	svc := NewTransactionService(repo)
+	svc := NewTransactionService(repo, nil)
 
 	_, err := svc.Create(context.Background(), CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: 1, Description: "x"})
 	if !errors.Is(err, dbErr) {
@@ -181,7 +182,7 @@ func TestTransactionServiceDBErrorIsWrapped(t *testing.T) {
 }
 
 func TestTransactionServiceGetNotFound(t *testing.T) {
-	_, err := NewTransactionService(newFakeRepo()).Get(context.Background(), 42)
+	_, err := NewTransactionService(newFakeRepo(), nil).Get(context.Background(), 42)
 	if !errors.Is(err, ErrNotFound) {
 		t.Fatalf("err = %v, want ErrNotFound", err)
 	}
@@ -189,7 +190,7 @@ func TestTransactionServiceGetNotFound(t *testing.T) {
 
 func TestTransactionServiceListByMonth(t *testing.T) {
 	repo := newFakeRepo()
-	svc := NewTransactionService(repo)
+	svc := NewTransactionService(repo, nil)
 	ctx := context.Background()
 	for _, d := range []string{"2026-10-31", "2026-11-01", "2026-11-30", "2026-12-01"} {
 		if _, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date(d), Amount: -1, Description: d}); err != nil {
@@ -222,7 +223,7 @@ func ptr[T any](v T) *T { return &v }
 
 func TestTransactionServiceUpdateCategory(t *testing.T) {
 	ctx := context.Background()
-	svc := NewTransactionService(newFakeRepo())
+	svc := NewTransactionService(newFakeRepo(), nil)
 	tx, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "GRAB"})
 	if err != nil {
 		t.Fatal(err)
@@ -246,6 +247,48 @@ func TestTransactionServiceUpdateCategory(t *testing.T) {
 			}
 			if tt.wantErr == nil && (got.CategoryID == nil || *got.CategoryID != 2 || !got.UserCorrected) {
 				t.Errorf("got %+v, want category 2 and user_corrected", got)
+			}
+		})
+	}
+}
+
+// fakeCategorizer always answers with res and err.
+type fakeCategorizer struct {
+	res categorizer.Result
+	err error
+}
+
+func (f fakeCategorizer) Categorize(context.Context, categorizer.Input) (categorizer.Result, error) {
+	return f.res, f.err
+}
+
+func TestTransactionServiceCreateUsesCategorizer(t *testing.T) {
+	tests := []struct {
+		name    string
+		cat     fakeCategorizer
+		in      CreateTransactionInput
+		wantCat *int64
+	}{
+		{name: "guess when no category", cat: fakeCategorizer{res: categorizer.Result{Code: "move"}},
+			in: CreateTransactionInput{Description: "GRAB*TRIP"}, wantCat: ptr(int64(2))},
+		{name: "explicit category wins", cat: fakeCategorizer{res: categorizer.Result{Code: "move"}},
+			in: CreateTransactionInput{Description: "GRAB*TRIP", CategoryCode: "food"}, wantCat: ptr(int64(1))},
+		{name: "no guess", cat: fakeCategorizer{},
+			in: CreateTransactionInput{Description: "???"}},
+		{name: "categorizer error is not fatal", cat: fakeCategorizer{err: errors.New("ollama down")},
+			in: CreateTransactionInput{Description: "???"}},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			svc := NewTransactionService(newFakeRepo(), tt.cat)
+			tt.in.OccurredAt, tt.in.Amount = date("2026-11-20"), -1
+
+			got, err := svc.Create(context.Background(), tt.in)
+			if err != nil {
+				t.Fatal(err)
+			}
+			if (got.CategoryID == nil) != (tt.wantCat == nil) || (got.CategoryID != nil && *got.CategoryID != *tt.wantCat) {
+				t.Errorf("CategoryID = %v, want %v", got.CategoryID, tt.wantCat)
 			}
 		})
 	}
