@@ -8,6 +8,7 @@
       <span>{{len .Rows}} giao dịch</span>
       <span><span class="key key--in" aria-hidden="true"></span>Thu <span class="num">{{vnd .RowsIncome}}</span></span>
       <span><span class="key key--out" aria-hidden="true"></span>Chi <span class="num">{{vnd .RowsExpense}}</span></span>
+      {{with .RowsSkipped}}<span>Không tính {{.}} khoản chuyển nội bộ</span>{{end}}
     </p>
   </div>
   {{template "monthpick" .}}

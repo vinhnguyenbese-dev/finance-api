@@ -166,6 +166,7 @@ type pageData struct {
 	Rows        []txRow
 	RowsIncome  int64 // totals of Rows, positive VND
 	RowsExpense int64
+	RowsSkipped int // internal transfers listed in Rows but left out of the totals
 
 	// Transactions (category pickers) and import (add form)
 	Categories []service.Category
@@ -609,6 +610,8 @@ func (h *WebHandler) loadOverview(ctx context.Context, month time.Time, data *pa
 
 // loadTransactions fills the categories and the month's transactions, newest
 // first, keeping only data.Filter's category when it is set, and their totals.
+// Internal transfers are listed but, like in the reports, not counted as
+// income or expense, unless they are the category asked for.
 func (h *WebHandler) loadTransactions(ctx context.Context, month time.Time, data *pageData) error {
 	cats, err := h.tx.Categories(ctx)
 	if err != nil {
@@ -638,12 +641,16 @@ func (h *WebHandler) loadTransactions(ctx context.Context, month time.Time, data
 		if !matchesFilter(row, data.Filter) {
 			continue
 		}
+		data.Rows = append(data.Rows, row)
+		if row.CategoryCode == categorizer.CodeInternal && data.Filter != categorizer.CodeInternal {
+			data.RowsSkipped++
+			continue
+		}
 		if row.Amount > 0 {
 			data.RowsIncome += row.Amount
 		} else {
 			data.RowsExpense -= row.Amount
 		}
-		data.Rows = append(data.Rows, row)
 	}
 	return nil
 }

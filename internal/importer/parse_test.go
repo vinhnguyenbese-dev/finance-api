@@ -122,6 +122,57 @@ func TestParseRecordsDateAndRefInOneCell(t *testing.T) {
 	}
 }
 
+func TestCounterpartyFromText(t *testing.T) {
+	const out = "MBVCB.1234567890.ABC123.NGUYEN VAN A chuyen tien.CT tu 0011001234567 NGUYEN VAN A toi 1903456789012 TRAN THI B tai TECHCOMBANK"
+	tests := []struct {
+		name   string
+		desc   string
+		amount int64
+		want   string
+	}{
+		{name: "money out: the receiver", desc: out, amount: -5000, want: "TRAN THI B"},
+		{name: "money in: the sender", desc: out, amount: 5000, want: "NGUYEN VAN A"},
+		{name: "same bank, no tai", desc: "CT tu 001 NGUYEN VAN A toi 002 LE VAN C", amount: -1000, want: "LE VAN C"},
+		{name: "upper-case TAI is part of a name", desc: "CT tu 001 NGUYEN VAN A toi 002 NGUYEN VAN TAI tai VCB", amount: -1000, want: "NGUYEN VAN TAI"},
+		{name: "not a transfer", desc: "Ecom.SHOPEE.thanh toan don hang", amount: -1000, want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			if got := counterpartyFromText(tt.desc, tt.amount); got != tt.want {
+				t.Errorf("counterpartyFromText() = %q, want %q", got, tt.want)
+			}
+		})
+	}
+}
+
+func TestParseRecordsCounterparty(t *testing.T) {
+	transfer := "NGUYEN VAN A chuyen tien.CT tu 001 NGUYEN VAN A toi 002 TRAN THI B tai TECHCOMBANK"
+	tests := []struct {
+		name   string
+		header []string
+		fields []string
+		want   string
+	}{
+		{name: "no counterparty column: taken from the text",
+			header: []string{"Ngày", "Nội dung", "Ghi nợ", "Ghi có"},
+			fields: []string{"30/11/2026", transfer, "5,000", ""}, want: "TRAN THI B"},
+		{name: "the column wins over the text",
+			header: []string{"Ngày", "Nội dung", "Đối tác", "Ghi nợ", "Ghi có"},
+			fields: []string{"30/11/2026", transfer, "TRAN B", "5,000", ""}, want: "TRAN B"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			rows, _, err := ParseRecords([]Record{{Line: 1, Fields: tt.header}, {Line: 2, Fields: tt.fields}})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("rows = %+v, err = %v", rows, err)
+			}
+			if rows[0].Counterparty != tt.want {
+				t.Errorf("Counterparty = %q, want %q", rows[0].Counterparty, tt.want)
+			}
+		})
+	}
+}
+
 func TestReadCSVNoHeader(t *testing.T) {
 	_, _, err := ReadCSV(strings.NewReader("a,b,c\n1,2,3\n"))
 	if !errors.Is(err, ErrNoHeader) {

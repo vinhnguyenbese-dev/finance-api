@@ -385,6 +385,7 @@ Học Go bằng cách làm chính app này. Không có bài tập riêng: mỗi 
 - Ghi chú cho mỗi giao dịch: tiền chi vào việc gì (cột `note`, migration 000004), nhập trên trang web hoặc qua API. *(Đã làm ở T23.)*
 - Danh mục Nợ (`debt`, tag `dpt`) và Đầu tư (`invest`, tag `invt`). *(Đã làm ở T24.)*
 - Bảng Thu theo danh mục trên trang Tổng quan, cạnh bảng Chi theo danh mục. *(Đã làm ở T25.)*
+- Danh mục Chuyển nội bộ (`internal`, tag `nb`): tiền chuyển giữa các tài khoản của mình không tính vào thu/chi. Sao kê không có cột đối tác (Vietcombank) thì lấy đối tác từ câu "CT tu ... toi ... tai" trong nội dung, để luật đã học chạy được. *(Đã làm ở T26.)*
 
 ## Không làm trước 7/12 (giai đoạn 2)
 

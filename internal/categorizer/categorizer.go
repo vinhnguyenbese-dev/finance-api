@@ -26,6 +26,13 @@ const (
 	CodeOther         = "other"
 	CodeDebt          = "debt"   // borrowing, lending, and paying back
 	CodeInvest        = "invest" // money put into savings, stocks, gold, ...
+
+	// CodeInternal is money moved between the user's own accounts (bank to
+	// e-wallet and back). It is neither income nor expense, so the reports
+	// leave it out (db/query/stats.sql). Only a tag, a learned rule, or the
+	// user sets it, never a keyword or the AI: a wrong guess would hide real
+	// spending.
+	CodeInternal = "internal"
 )
 
 // Who produced a Result.

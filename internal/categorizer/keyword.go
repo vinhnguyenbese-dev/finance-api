@@ -29,6 +29,7 @@ var DefaultTags = []Keyword{
 	{"OTH", CodeOther},
 	{"DPT", CodeDebt},
 	{"INVT", CodeInvest},
+	{"NB", CodeInternal}, // "noi bo": to or from another account of the user
 }
 
 // DefaultKeywords is ordered by priority: the first match wins. A slice, not

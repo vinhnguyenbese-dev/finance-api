@@ -123,9 +123,17 @@ flowchart LR
 - **Tags in the transfer note.** A short tag written in the note when sending
   money (`fd com trua`) picks the category on import: `fd` food, `mv` move,
   `bl` bill, `spp` shop, `hl` health, `et` entertainment, `tf` transfer, `oth`
-  other, `dpt` debt, and `invt` invest. Tags run before learned rules because
-  they are chosen per transaction: the same person can get `fd` one day and
-  `mv` the next.
+  other, `dpt` debt, `invt` invest, and `nb` internal transfer. Tags run
+  before learned rules because they are chosen per transaction: the same
+  person can get `fd` one day and `mv` the next.
+- **Moving money between your own accounts is neither income nor expense.**
+  Otherwise a transfer from the bank to an e-wallet and back would count once
+  as spending and once as income. Such rows go in the `internal` category
+  (tag `nb`, a learned rule, or by hand), and the report queries leave it out.
+  No keyword or AI guess sets it, because a wrong guess would hide real
+  spending. The SQL keeps uncategorized rows with
+  `c.id IS NULL OR c.code <> 'internal'`: for a NULL code the comparison is
+  unknown, not true, and `WHERE` would drop the row.
 - **Learning is atomic.** Correcting a category updates the transaction and
   upserts the rule in one DB transaction.
 - **AI is optional and can't break a request.** Ollama gets only the
@@ -138,7 +146,11 @@ flowchart LR
   (statements start with account lines), handles signed amounts or
   debit/credit columns, strips Excel's UTF-8 BOM, and reports errors per line.
   CSV and XLSX share the same row parser. The bank's document number makes
-  re-imports idempotent (`UNIQUE (source, external_ref)`).
+  re-imports idempotent (`UNIQUE (source, external_ref)`). When a file has no
+  counterparty column (Vietcombank's export), the other side of a transfer is
+  read from the bank's own words, `CT tu <account> <sender> toi <account>
+  <receiver> tai <bank>`, so learned rules, which are keyed by counterparty,
+  work for those statements too.
 - **Background job without leaks.** `monthly_summaries` is rebuilt by a
   goroutine driven by `time.Ticker` and stopped through the same signal
   `context` as the server; recomputing a month is delete + insert in one
