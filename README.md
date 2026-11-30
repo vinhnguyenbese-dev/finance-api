@@ -146,7 +146,11 @@ flowchart LR
   (statements start with account lines), handles signed amounts or
   debit/credit columns, strips Excel's UTF-8 BOM, and reports errors per line.
   CSV and XLSX share the same row parser. The bank's document number makes
-  re-imports idempotent (`UNIQUE (source, external_ref)`).
+  re-imports idempotent (`UNIQUE (source, external_ref)`). When a file has no
+  counterparty column (Vietcombank's export), the other side of a transfer is
+  read from the bank's own words, `CT tu <account> <sender> toi <account>
+  <receiver> tai <bank>`, so learned rules, which are keyed by counterparty,
+  work for those statements too.
 - **Background job without leaks.** `monthly_summaries` is rebuilt by a
   goroutine driven by `time.Ticker` and stopped through the same signal
   `context` as the server; recomputing a month is delete + insert in one

@@ -8,6 +8,7 @@ package importer
 import (
 	"errors"
 	"fmt"
+	"regexp"
 	"strconv"
 	"strings"
 	"time"
@@ -167,7 +168,33 @@ func parseRow(rec Record, cols [numColumns]int) (Row, error) {
 	if row.Description == "" {
 		return Row{}, errors.New("description is empty")
 	}
+	if row.Counterparty == "" {
+		row.Counterparty = counterpartyFromText(row.Description, row.Amount)
+	}
 	return row, nil
+}
+
+// transferText matches the words a bank writes for a transfer between
+// accounts, as in Vietcombank statements:
+// "CT tu <account> <SENDER> toi <account> <RECEIVER> tai <BANK>".
+// The joining words are lower case and the names upper case, so the match is
+// case-sensitive: a receiver named "NGUYEN VAN TAI" does not stop at "TAI".
+var transferText = regexp.MustCompile(`CT tu \S+ (.+?) toi \S+ (.+?)(?: tai \S|$)`)
+
+// counterpartyFromText returns the other side of a transfer described in the
+// bank's own words: the receiver for money out, the sender for money in; ""
+// when the text is not such a transfer. It fills in for a missing
+// counterparty column, so that learned rules, which are keyed by
+// counterparty, also work for those statements.
+func counterpartyFromText(description string, amount int64) string {
+	m := transferText.FindStringSubmatch(description)
+	if m == nil {
+		return ""
+	}
+	if amount < 0 {
+		return strings.TrimSpace(m[2])
+	}
+	return strings.TrimSpace(m[1])
 }
 
 // rowAmount reads either a signed amount column or a debit/credit pair.
