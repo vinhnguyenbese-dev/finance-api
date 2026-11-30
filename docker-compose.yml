@@ -49,14 +49,6 @@ services:
       # Inside the compose network MySQL is reached by its service name, not localhost.
       DB_DSN: "${MYSQL_USER}:${MYSQL_PASSWORD}@tcp(mysql:3306)/${MYSQL_DATABASE}?parseTime=true"
       SUMMARY_INTERVAL: ${SUMMARY_INTERVAL:-1h}
-      # Ollama runs on the host machine, not in a container.
-      OLLAMA_URL: ${OLLAMA_DOCKER_URL:-}
-      OLLAMA_MODEL: ${OLLAMA_MODEL:-qwen2.5:3b}
-      OLLAMA_TIMEOUT: ${OLLAMA_TIMEOUT:-5s}
-      AI_MIN_CONFIDENCE: ${AI_MIN_CONFIDENCE:-70}
-    extra_hosts:
-      # Makes host.docker.internal work on Linux too (Docker Desktop has it built in).
-      - "host.docker.internal:host-gateway"
     ports:
       - "127.0.0.1:${API_PORT:-8080}:8080"
 

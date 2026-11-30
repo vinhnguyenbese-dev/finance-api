@@ -72,7 +72,7 @@ func run() error {
 
 	// Wiring: repository -> service -> handler -> router.
 	queries := repository.New(db)
-	txService := service.NewTransactionService(queries, inTx(db), newCategorizer(cfg, queries))
+	txService := service.NewTransactionService(queries, inTx(db), categorizer.NewDefaultChain(queries))
 	importService := service.NewImportService(txService)
 	statsService := service.NewStatsService(queries)
 
@@ -153,19 +153,4 @@ func summaryTx(db *sql.DB) service.SummaryTxFunc {
 	return func(ctx context.Context, fn func(service.SummaryRepo) error) error {
 		return repository.InTx(ctx, db, func(q *repository.Queries) error { return fn(q) })
 	}
-}
-
-// newCategorizer builds the chain, cheapest first: tags written in the
-// transfer note, learned rules, keywords, then the AI when OLLAMA_URL is set.
-func newCategorizer(cfg config.Config, queries *repository.Queries) categorizer.Categorizer {
-	chain := categorizer.NewDefaultChain(queries)
-	if cfg.OllamaURL != "" {
-		chain = append(chain, categorizer.NewOllamaCategorizer(categorizer.OllamaConfig{
-			BaseURL:       cfg.OllamaURL,
-			Model:         cfg.OllamaModel,
-			Timeout:       cfg.OllamaTimeout,
-			MinConfidence: cfg.AIMinConfidence,
-		}, categorizer.DefaultOptions))
-	}
-	return chain
 }

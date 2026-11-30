@@ -48,7 +48,7 @@ func (f *fakeRepo) CreateTransaction(_ context.Context, p repository.CreateTrans
 	f.nextID++
 	f.rows[f.nextID] = repository.Transaction{
 		ID: f.nextID, OccurredAt: p.OccurredAt, Amount: p.Amount, Description: p.Description,
-		Counterparty: p.Counterparty, CategoryID: p.CategoryID, AiConfidence: p.AiConfidence, Source: p.Source, ExternalRef: p.ExternalRef,
+		Counterparty: p.Counterparty, CategoryID: p.CategoryID, Source: p.Source, ExternalRef: p.ExternalRef,
 		Note: p.Note,
 	}
 	return fakeResult{id: f.nextID}, nil
@@ -318,7 +318,7 @@ func TestTransactionServiceCreateUsesCategorizer(t *testing.T) {
 			in: CreateTransactionInput{Description: "GRAB*TRIP", CategoryCode: "food"}, wantCat: ptr(int64(1))},
 		{name: "no guess", cat: fakeCategorizer{},
 			in: CreateTransactionInput{Description: "???"}},
-		{name: "categorizer error is not fatal", cat: fakeCategorizer{err: errors.New("ollama down")},
+		{name: "categorizer error is not fatal", cat: fakeCategorizer{err: errors.New("db down")},
 			in: CreateTransactionInput{Description: "???"}},
 	}
 	for _, tt := range tests {
@@ -375,34 +375,6 @@ func TestUpdateCategoryRollsBackOnError(t *testing.T) {
 	}
 	if len(repo.rules) != 0 {
 		t.Errorf("rules = %v, want none", repo.rules)
-	}
-}
-
-func TestTransactionServiceStoresAIConfidence(t *testing.T) {
-	tests := []struct {
-		name     string
-		res      categorizer.Result
-		wantCat  bool
-		wantConf *int
-	}{
-		{name: "ai assigned", res: categorizer.Result{Code: "food", Confidence: 88, By: categorizer.ByAI}, wantCat: true, wantConf: ptr(88)},
-		{name: "ai unsure", res: categorizer.Result{Confidence: 40, By: categorizer.ByAI}, wantConf: ptr(40)},
-		{name: "keyword has no ai confidence", res: categorizer.Result{Code: "food", Confidence: 100, By: categorizer.ByKeyword}, wantCat: true},
-	}
-	for _, tt := range tests {
-		t.Run(tt.name, func(t *testing.T) {
-			svc := newTestService(newFakeRepo(), fakeCategorizer{res: tt.res})
-			got, err := svc.Create(context.Background(), CreateTransactionInput{OccurredAt: date("2026-11-20"), Amount: -1, Description: "x"})
-			if err != nil {
-				t.Fatal(err)
-			}
-			if (got.CategoryID != nil) != tt.wantCat {
-				t.Errorf("CategoryID = %v, want set=%v", got.CategoryID, tt.wantCat)
-			}
-			if (got.AIConfidence == nil) != (tt.wantConf == nil) || (got.AIConfidence != nil && *got.AIConfidence != *tt.wantConf) {
-				t.Errorf("AIConfidence = %v, want %v", got.AIConfidence, tt.wantConf)
-			}
-		})
 	}
 }
 

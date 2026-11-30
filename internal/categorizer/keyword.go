@@ -101,7 +101,7 @@ func (k *KeywordCategorizer) Categorize(_ context.Context, in Input) (Result, er
 	for _, kw := range k.keywords {
 		// Padding with spaces matches whole words only: "BE" must not match "BENH VIEN".
 		if strings.Contains(text, " "+kw.Word+" ") {
-			return Result{Code: kw.Code, Confidence: 100, By: ByKeyword}, nil
+			return Result{Code: kw.Code, By: ByKeyword}, nil
 		}
 	}
 	return Result{}, nil

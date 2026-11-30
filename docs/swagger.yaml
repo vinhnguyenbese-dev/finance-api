@@ -89,9 +89,6 @@ definitions:
     type: object
   handler.transactionResponse:
     properties:
-      ai_confidence:
-        description: set when the category was suggested by AI
-        type: integer
       amount:
         type: integer
       category_id:
@@ -299,7 +296,7 @@ paths:
       consumes:
       - application/json
       description: Records a manual transaction. Without a category the categorizer
-        picks one (learned rules, keywords, then AI).
+        picks one (tags, learned rules, then keywords).
       parameters:
       - description: New transaction
         in: body

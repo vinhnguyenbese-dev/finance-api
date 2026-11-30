@@ -92,12 +92,12 @@ func (webImport) Import(_ context.Context, _ io.Reader, format string) (service.
 }
 
 func sampleWebTx() *webTx {
-	food, ai, cp, note := int64(1), 62, "CIRCLE K", "quà sinh nhật"
+	food, cp, note := int64(1), "CIRCLE K", "quà sinh nhật"
 	return &webTx{
 		cats: []service.Category{{ID: 1, Code: "food", Name: "Ăn uống"}, {ID: 2, Code: "move", Name: "Di chuyển"}},
 		rows: []service.Transaction{
 			{ID: 1, OccurredAt: time.Date(2026, 11, 2, 0, 0, 0, 0, time.UTC), Amount: -45_000,
-				Description: "CIRCLE K Q1", Counterparty: &cp, CategoryID: &food, AIConfidence: &ai},
+				Description: "CIRCLE K Q1", Counterparty: &cp, CategoryID: &food},
 			{ID: 2, OccurredAt: time.Date(2026, 11, 5, 0, 0, 0, 0, time.UTC), Amount: 15_000_000,
 				Description: "<script>alert(1)</script>", Note: &note},
 		},
@@ -249,7 +249,7 @@ func TestWebHandler(t *testing.T) {
 			want: []string{"<title>Giao dịch tháng 11/2026 | finance-api</title>", "Giao dịch tháng 11/2026",
 				current("/ui/transactions?month=2026-11"), "<span>2 giao dịch</span>",
 				"CIRCLE K Q1", "−45.000" + nbsp + "₫", "+15.000.000" + nbsp + "₫",
-				`<option value="food" selected>Ăn uống</option>`, "AI gợi ý, chắc 62%", "02/11", `<option value="none">Chưa phân loại</option>`},
+				`<option value="food" selected>Ăn uống</option>`, "02/11", `<option value="none">Chưa phân loại</option>`},
 			notWant: []string{`name="filter"`},
 		},
 		{

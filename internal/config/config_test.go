@@ -71,23 +71,3 @@ func TestLoadSummaryInterval(t *testing.T) {
 		})
 	}
 }
-
-func TestLoadOllama(t *testing.T) {
-	t.Setenv("DB_DSN", "u:p@tcp(localhost:3306)/db")
-	t.Setenv("OLLAMA_URL", "")
-	t.Setenv("OLLAMA_TIMEOUT", "")
-	t.Setenv("AI_MIN_CONFIDENCE", "")
-
-	cfg, err := Load()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if cfg.OllamaURL != "" || cfg.OllamaTimeout != defaultOllamaTimeout || cfg.AIMinConfidence != defaultAIMinConfidence {
-		t.Errorf("defaults = %+v", cfg)
-	}
-
-	t.Setenv("AI_MIN_CONFIDENCE", "150")
-	if _, err := Load(); err == nil {
-		t.Error("AI_MIN_CONFIDENCE=150 should fail")
-	}
-}

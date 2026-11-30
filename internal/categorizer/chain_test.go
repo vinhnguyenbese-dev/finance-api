@@ -21,7 +21,7 @@ func (s step) Categorize(context.Context, Input) (Result, error) {
 }
 
 func TestChain(t *testing.T) {
-	found := func(code string) Result { return Result{Code: code, By: ByKeyword, Confidence: 100} }
+	found := func(code string) Result { return Result{Code: code, By: ByKeyword} }
 
 	tests := []struct {
 		name      string
@@ -32,7 +32,7 @@ func TestChain(t *testing.T) {
 		{
 			name: "stops at first match",
 			steps: func(c *[]string) Chain {
-				return Chain{step{"rule", Result{}, nil, c}, step{"keyword", found("food"), nil, c}, step{"ai", found("other"), nil, c}}
+				return Chain{step{"rule", Result{}, nil, c}, step{"keyword", found("food"), nil, c}, step{"last", found("other"), nil, c}}
 			},
 			wantCode: "food", wantCalls: []string{"rule", "keyword"},
 		},
@@ -78,15 +78,6 @@ func TestChain(t *testing.T) {
 				}
 			}
 		})
-	}
-}
-
-func TestChainKeepsLowConfidenceAIAnswer(t *testing.T) {
-	var calls []string
-	low := Result{Confidence: 40, By: ByAI}
-	got, _ := Chain{step{"keyword", Result{}, nil, &calls}, step{"ai", low, nil, &calls}}.Categorize(context.Background(), Input{})
-	if got != low {
-		t.Fatalf("got %+v, want %+v", got, low)
 	}
 }
 

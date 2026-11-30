@@ -27,7 +27,8 @@ Quy tắc chung (cách trả lời, lập luận, soạn thư) nằm ở `~/.cla
 - Không steelman lại các lựa chọn trong mục Stack (GORM, ORM khác, framework khác) trừ khi có bằng chứng lựa chọn hiện tại sai.
 
 ## Stack (đã chốt, không đổi)
-Go + **Gin**, **MySQL**, `database/sql` + **sqlc** (**không dùng GORM**), **golang-migrate**, **Docker Compose** (API + MySQL), AI qua **Ollama local**.
+Go + **Gin**, **MySQL**, `database/sql` + **sqlc** (**không dùng GORM**), **golang-migrate**, **Docker Compose** (API + MySQL).
+Không có bước phân loại bằng AI: Ollama đã gỡ ở T27 (30/11/2026), không thêm lại.
 
 ## Lệnh (dự kiến)
 ```bash
@@ -57,19 +58,18 @@ migrations/  db/seed/ (chỉ dữ liệu mẫu)
 
 ## Quy tắc dữ liệu
 - Tiền: `amount BIGINT` (VND). **Không bao giờ dùng float.**
-- `transactions` có `source` (manual/csv/xlsx), `ai_confidence`, `user_corrected`.
+- `transactions` có `source` (manual/csv/xlsx), `user_corrected`, `note`.
 - `category_rules`: luật học từ những lần người dùng sửa danh mục (counterparty X → category Y).
-- Danh mục `internal` (Chuyển nội bộ, tiền chuyển giữa các tài khoản của chính mình) không phải thu cũng không phải chi: 3 câu trong `db/query/stats.sql` bỏ qua nó, trang Giao dịch không cộng nó vào tổng. Chỉ tag `nb`, luật đã học hoặc người dùng gán danh mục này; không dùng từ khoá hay AI, vì đoán sai sẽ giấu một khoản chi thật (quyết định ở T26).
+- Danh mục `internal` (Chuyển nội bộ, tiền chuyển giữa các tài khoản của chính mình) không phải thu cũng không phải chi: 3 câu trong `db/query/stats.sql` bỏ qua nó, trang Giao dịch không cộng nó vào tổng. Chỉ tag `nb`, luật đã học hoặc người dùng gán danh mục này; không dùng từ khoá, vì đoán sai sẽ giấu một khoản chi thật (quyết định ở T26).
 - Không đưa dữ liệu tài chính thật vào repo; secrets để trong `.env` (commit `.env.example`).
 
-## Categorizer: chạy theo thứ tự rẻ đến đắt
+## Categorizer: thứ tự chạy
 1. Tag người dùng tự ghi trong nội dung chuyển khoản (`fd` → food, `mv` → move, ..., danh sách `DefaultTags`). Đứng **trước** `category_rules` (quyết định ngày 29/11/2026): tag được chọn cho từng giao dịch, còn luật học theo cả counterparty, nên khi cùng một người lúc ghi `fd`, lúc ghi `mv` thì tag phải thắng.
 2. `category_rules` (đã học từ những lần sửa). Đứng **trước** từ khoá (quyết định ở T09): nếu người dùng đã sửa "GRAB FOOD" sang Ăn uống thì luật đã học phải thắng từ khoá mặc định `GRAB`; để từ khoá trước thì luật không bao giờ được dùng.
 3. Từ khoá (GRAB → Di chuyển, CIRCLE K → Ăn uống, ...)
-4. LLM qua Ollama: chỉ gọi khi 1, 2 và 3 không có kết quả; trả về danh mục kèm confidence; confidence thấp thì để người dùng chọn. Hiện đang tắt (`OLLAMA_URL` để trống trong `.env`).
 
-Bắt buộc có timeout bằng `context` và fallback khi AI lỗi/chậm. Chỉ gửi cho AI phần mô tả cần thiết. Khi chạy trong Docker, API gọi Ollama trên máy host qua `host.docker.internal`.
+Không bước nào khớp thì giao dịch để chưa phân loại, người dùng tự chọn trên trang Giao dịch.
 
 ## Phạm vi
 Giai đoạn 1 (đến 6/12): theo lộ trình 4 tuần trong file gốc.
-**Không làm các tính năng giai đoạn 2:** MongoDB, OCR ảnh hoá đơn/MoMo, đề xuất bằng AI, Wails desktop/mobile.
+**Không làm các tính năng giai đoạn 2:** MongoDB, OCR ảnh hoá đơn/MoMo, Wails desktop/mobile.
