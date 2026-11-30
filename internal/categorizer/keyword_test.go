@@ -70,6 +70,7 @@ func TestDefaultTags(t *testing.T) {
 		{name: "whole words only: FDX is not FD", in: Input{Description: "FDX 123"}, want: ""},
 		{name: "OT (overtime) is not a tag", in: Input{Description: "tien OT thang 11"}, want: ""},
 		{name: "no tag", in: Input{Description: "Chuyen tien toi NGUYEN VAN A"}, want: ""},
+		{name: "internal transfer", in: Input{Description: "nb nap vi"}, want: CodeInternal},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {

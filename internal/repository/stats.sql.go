@@ -22,6 +22,7 @@ LEFT JOIN categories c ON c.id = t.category_id
 WHERE t.amount < 0
   AND t.occurred_at >= ?
   AND t.occurred_at <  ?
+  AND (c.id IS NULL OR c.code <> 'internal')
 GROUP BY t.category_id, c.code, c.name
 ORDER BY expense DESC, t.category_id
 `
@@ -40,6 +41,7 @@ type CategoryExpenseTotalsRow struct {
 
 // Tổng chi theo danh mục trong nửa khoảng [from_date, to_date), lớn nhất trước.
 // LEFT JOIN để giao dịch chưa phân loại vẫn được tính (category_id NULL).
+// Bỏ qua 'internal' như MonthlyTotals.
 func (q *Queries) CategoryExpenseTotals(ctx context.Context, arg CategoryExpenseTotalsParams) ([]CategoryExpenseTotalsRow, error) {
 	rows, err := q.db.QueryContext(ctx, categoryExpenseTotals, arg.FromDate, arg.ToDate)
 	if err != nil {
@@ -79,6 +81,7 @@ LEFT JOIN categories c ON c.id = t.category_id
 WHERE t.amount > 0
   AND t.occurred_at >= ?
   AND t.occurred_at <  ?
+  AND (c.id IS NULL OR c.code <> 'internal')
 GROUP BY t.category_id, c.code, c.name
 ORDER BY income DESC, t.category_id
 `
@@ -127,13 +130,15 @@ func (q *Queries) CategoryIncomeTotals(ctx context.Context, arg CategoryIncomeTo
 
 const monthlyTotals = `-- name: MonthlyTotals :many
 SELECT
-    CAST(YEAR(occurred_at) AS SIGNED)                                       AS year,
-    CAST(MONTH(occurred_at) AS SIGNED)                                      AS month,
-    CAST(COALESCE(SUM(CASE WHEN amount > 0 THEN amount END), 0) AS SIGNED)  AS income,
-    CAST(COALESCE(SUM(CASE WHEN amount < 0 THEN -amount END), 0) AS SIGNED) AS expense
-FROM transactions
-WHERE occurred_at >= ?
-  AND occurred_at <  ?
+    CAST(YEAR(t.occurred_at) AS SIGNED)                                         AS year,
+    CAST(MONTH(t.occurred_at) AS SIGNED)                                        AS month,
+    CAST(COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount END), 0) AS SIGNED)  AS income,
+    CAST(COALESCE(SUM(CASE WHEN t.amount < 0 THEN -t.amount END), 0) AS SIGNED) AS expense
+FROM transactions t
+LEFT JOIN categories c ON c.id = t.category_id
+WHERE t.occurred_at >= ?
+  AND t.occurred_at <  ?
+  AND (c.id IS NULL OR c.code <> 'internal')
 GROUP BY year, month
 ORDER BY year, month
 `
@@ -154,6 +159,10 @@ type MonthlyTotalsRow struct {
 // SUM trên BIGINT trả về DECIMAL, nên CAST về SIGNED để sqlc sinh int64.
 // Tổng chi trả về số dương cho dễ đọc.
 // Năm và tháng trả về dạng số (sqlc không suy ra được kiểu của DATE_FORMAT).
+// Cả 3 câu trong file bỏ qua danh mục 'internal' (categorizer.CodeInternal):
+// tiền chuyển giữa các tài khoản của chính mình, không phải thu cũng không phải chi.
+// Điều kiện luôn kèm "c.id IS NULL OR": với giao dịch chưa phân loại, c.code là
+// NULL, "NULL <> 'internal'" ra NULL chứ không ra TRUE, và WHERE sẽ bỏ mất dòng đó.
 func (q *Queries) MonthlyTotals(ctx context.Context, arg MonthlyTotalsParams) ([]MonthlyTotalsRow, error) {
 	rows, err := q.db.QueryContext(ctx, monthlyTotals, arg.FromDate, arg.ToDate)
 	if err != nil {

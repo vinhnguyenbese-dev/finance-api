@@ -20,7 +20,8 @@ type Option struct {
 	Name string
 }
 
-// DefaultOptions are the seeded categories (db/seed/seed.sql).
+// DefaultOptions are the seeded categories (db/seed/seed.sql), except
+// CodeInternal: a wrong guess there would hide real spending from the reports.
 var DefaultOptions = []Option{
 	{CodeFood, "Ăn uống"},
 	{CodeMove, "Di chuyển"},

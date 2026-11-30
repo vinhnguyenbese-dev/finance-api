@@ -123,9 +123,17 @@ flowchart LR
 - **Tags in the transfer note.** A short tag written in the note when sending
   money (`fd com trua`) picks the category on import: `fd` food, `mv` move,
   `bl` bill, `spp` shop, `hl` health, `et` entertainment, `tf` transfer, `oth`
-  other, `dpt` debt, and `invt` invest. Tags run before learned rules because
-  they are chosen per transaction: the same person can get `fd` one day and
-  `mv` the next.
+  other, `dpt` debt, `invt` invest, and `nb` internal transfer. Tags run
+  before learned rules because they are chosen per transaction: the same
+  person can get `fd` one day and `mv` the next.
+- **Moving money between your own accounts is neither income nor expense.**
+  Otherwise a transfer from the bank to an e-wallet and back would count once
+  as spending and once as income. Such rows go in the `internal` category
+  (tag `nb`, a learned rule, or by hand), and the report queries leave it out.
+  No keyword or AI guess sets it, because a wrong guess would hide real
+  spending. The SQL keeps uncategorized rows with
+  `c.id IS NULL OR c.code <> 'internal'`: for a NULL code the comparison is
+  unknown, not true, and `WHERE` would drop the row.
 - **Learning is atomic.** Correcting a category updates the transaction and
   upserts the rule in one DB transaction.
 - **AI is optional and can't break a request.** Ollama gets only the

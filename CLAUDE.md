@@ -59,6 +59,7 @@ migrations/  db/seed/ (chỉ dữ liệu mẫu)
 - Tiền: `amount BIGINT` (VND). **Không bao giờ dùng float.**
 - `transactions` có `source` (manual/csv/xlsx), `ai_confidence`, `user_corrected`.
 - `category_rules`: luật học từ những lần người dùng sửa danh mục (counterparty X → category Y).
+- Danh mục `internal` (Chuyển nội bộ, tiền chuyển giữa các tài khoản của chính mình) không phải thu cũng không phải chi: 3 câu trong `db/query/stats.sql` bỏ qua nó, trang Giao dịch không cộng nó vào tổng. Chỉ tag `nb`, luật đã học hoặc người dùng gán danh mục này; không dùng từ khoá hay AI, vì đoán sai sẽ giấu một khoản chi thật (quyết định ở T26).
 - Không đưa dữ liệu tài chính thật vào repo; secrets để trong `.env` (commit `.env.example`).
 
 ## Categorizer: chạy theo thứ tự rẻ đến đắt

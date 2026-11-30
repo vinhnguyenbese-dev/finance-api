@@ -644,3 +644,58 @@ func TestFormatVND(t *testing.T) {
 		}
 	}
 }
+
+// Internal transfers are listed on the transactions page but left out of
+// its totals, like in the reports, unless they are the category asked for.
+func TestTransactionsTotalsLeaveOutInternal(t *testing.T) {
+	food, internal := int64(1), int64(3)
+	day := time.Date(2026, 11, 10, 0, 0, 0, 0, time.UTC)
+	tx := &webTx{
+		cats: []service.Category{{ID: 1, Code: "food", Name: "Ăn uống"}, {ID: 3, Code: "internal", Name: "Chuyển nội bộ"}},
+		rows: []service.Transaction{
+			{ID: 1, OccurredAt: day, Amount: -45_000, Description: "CIRCLE K", CategoryID: &food},
+			{ID: 2, OccurredAt: day, Amount: -100_000, Description: "nb nap vi", CategoryID: &internal},
+			{ID: 3, OccurredAt: day, Amount: 100_000, Description: "nb rut vi", CategoryID: &internal},
+			{ID: 4, OccurredAt: day, Amount: 200_000, Description: "uncategorized income"},
+		},
+	}
+	sum := func(label string, amount string) string {
+		return label + ` <span class="num">` + amount + nbsp + "₫</span>"
+	}
+
+	tests := []struct {
+		path          string
+		want, notWant []string
+	}{
+		{
+			path:    "/ui/transactions?month=2026-11",
+			want:    []string{"<span>4 giao dịch</span>", sum("Thu", "200.000"), sum("Chi", "45.000"), "Không tính 2 khoản chuyển nội bộ", "nb nap vi"},
+			notWant: []string{sum("Thu", "300.000"), sum("Chi", "145.000")},
+		},
+		{
+			path:    "/ui/transactions?month=2026-11&category=internal",
+			want:    []string{"<span>2 giao dịch</span>", sum("Thu", "100.000"), sum("Chi", "100.000")},
+			notWant: []string{"Không tính"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			newWebRouter(tx, webStats{}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, tt.path, nil))
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, body %s", w.Code, w.Body)
+			}
+			for _, s := range tt.want {
+				if !strings.Contains(w.Body.String(), s) {
+					t.Errorf("body does not contain %q", s)
+				}
+			}
+			for _, s := range tt.notWant {
+				if strings.Contains(w.Body.String(), s) {
+					t.Errorf("body contains %q", s)
+				}
+			}
+		})
+	}
+}
