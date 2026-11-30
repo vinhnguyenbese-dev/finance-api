@@ -70,7 +70,16 @@ func (f webStats) Monthly(_ context.Context, _, to time.Time) ([]service.MonthTo
 
 func (f webStats) ByCategory(context.Context, time.Time) ([]service.CategoryTotal, error) {
 	food := int64(1)
-	return []service.CategoryTotal{{CategoryID: &food, Code: "food", Name: "Ăn uống", Expense: 45_000, Percent: 100}}, nil
+	return []service.CategoryTotal{{CategoryID: &food, Code: "food", Name: "Ăn uống", Amount: 45_000, Percent: 100}}, nil
+}
+
+// IncomeByCategory: the salary and an uncategorized transfer in.
+func (f webStats) IncomeByCategory(context.Context, time.Time) ([]service.CategoryTotal, error) {
+	salary := int64(7)
+	return []service.CategoryTotal{
+		{CategoryID: &salary, Code: "salary", Name: "Lương", Amount: 12_000_000, Percent: 80},
+		{Name: "Chưa phân loại", Amount: 3_000_000, Percent: 20},
+	}, nil
 }
 
 type webImport struct{}
@@ -196,6 +205,19 @@ func TestWebHandler(t *testing.T) {
 				`aria-label="Tháng 11/2026: thu 15.000.000` + nbsp + `₫, chi 45.000` + nbsp + `₫"`,
 				`aria-label="Tháng 6/2026: thu 0` + nbsp + `₫, chi 0` + nbsp + `₫"`,
 				`class="month month--sel"`, `style="height: 100%"`, `<span>15tr</span>`, ">T6<", "Xem dạng bảng",
+			},
+		},
+		{
+			name:       "income and spending by category",
+			req:        get("/ui?month=2026-11"),
+			wantStatus: http.StatusOK,
+			want: []string{
+				`<h2 id="income-title">Thu theo danh mục</h2>`, `<ol class="card cats cats--in">`,
+				`href="/ui/transactions?month=2026-11&category=salary" aria-label="Lương: thu 12.000.000` + nbsp + `₫, 80,0%. Xem giao dịch"`,
+				`href="/ui/transactions?month=2026-11&category=none" aria-label="Chưa phân loại: thu 3.000.000` + nbsp + `₫, 20,0%. Xem giao dịch"`,
+				`style="width: 25%"`, // 3tr against the largest, 12tr
+				`<h2 id="cat-title">Chi theo danh mục</h2>`, `<ol class="card cats">`,
+				`aria-label="Ăn uống: chi 45.000` + nbsp + `₫, 100,0%. Xem giao dịch"`,
 			},
 		},
 		{

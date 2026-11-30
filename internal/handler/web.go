@@ -153,12 +153,13 @@ type pageData struct {
 	Notice     notice
 
 	// Overview
-	Count      int   // transactions in the month
-	Income     int64 // positive VND
-	Expense    int64 // positive VND
-	Net        int64 // Income - Expense
-	Trend      trendChart
-	ByCategory []categoryBar
+	Count    int   // transactions in the month
+	Income   int64 // positive VND
+	Expense  int64 // positive VND
+	Net      int64 // Income - Expense
+	Trend    trendChart
+	Spending categoryList // Chi theo danh mục
+	Earnings categoryList // Thu theo danh mục
 
 	// Transactions
 	Filter      string // category code, filterNone, or "" for every category
@@ -205,9 +206,19 @@ type chartTick struct {
 	Label string  // compact: 0, 500K, 1.5M
 }
 
-// categoryBar is one row of the spending-by-category chart. Width is relative
-// to the largest category, so the ranked bars fill the space; Percent (the
-// share of the month's spending) is printed beside it.
+// categoryList is one by-category panel of the overview, spending or income.
+// Both panels use the same template ("catlist"); Income picks the series
+// color and the words ("thu" instead of "chi").
+type categoryList struct {
+	Bars       []categoryBar
+	Income     bool
+	Month      time.Time // first day of the month, for the empty state
+	MonthValue string    // YYYY-MM, for the links to the transactions page
+}
+
+// categoryBar is one row of a by-category chart. Width is relative to the
+// largest category, so the ranked bars fill the space; Percent (the share of
+// the month's total) is printed beside it.
 type categoryBar struct {
 	service.CategoryTotal
 	Width float64
@@ -576,11 +587,17 @@ func (h *WebHandler) loadOverview(ctx context.Context, month time.Time, data *pa
 	data.Income, data.Expense = last.Income, last.Expense
 	data.Net = data.Income - data.Expense
 
-	byCategory, err := h.stats.ByCategory(ctx, month)
+	spending, err := h.stats.ByCategory(ctx, month)
 	if err != nil {
 		return err
 	}
-	data.ByCategory = newCategoryBars(byCategory)
+	earnings, err := h.stats.IncomeByCategory(ctx, month)
+	if err != nil {
+		return err
+	}
+	monthValue := month.Format(monthLayout)
+	data.Spending = categoryList{Bars: newCategoryBars(spending), Month: month, MonthValue: monthValue}
+	data.Earnings = categoryList{Bars: newCategoryBars(earnings), Income: true, Month: month, MonthValue: monthValue}
 
 	txs, err := h.tx.ListByMonth(ctx, month)
 	if err != nil {
@@ -707,11 +724,11 @@ func newTrendChart(totals []service.MonthTotal, last time.Time) trendChart {
 func newCategoryBars(totals []service.CategoryTotal) []categoryBar {
 	var largest int64
 	for _, t := range totals {
-		largest = max(largest, t.Expense)
+		largest = max(largest, t.Amount)
 	}
 	out := make([]categoryBar, 0, len(totals))
 	for _, t := range totals {
-		out = append(out, categoryBar{CategoryTotal: t, Width: service.Percent(t.Expense, largest)})
+		out = append(out, categoryBar{CategoryTotal: t, Width: service.Percent(t.Amount, largest)})
 	}
 	return out
 }

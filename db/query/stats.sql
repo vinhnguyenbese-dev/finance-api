@@ -29,3 +29,19 @@ WHERE t.amount < 0
   AND t.occurred_at <  sqlc.arg(to_date)
 GROUP BY t.category_id, c.code, c.name
 ORDER BY expense DESC, t.category_id;
+
+-- name: CategoryIncomeTotals :many
+-- Tổng thu theo danh mục trong nửa khoảng [from_date, to_date), lớn nhất trước.
+-- Giống CategoryExpenseTotals nhưng lấy các khoản dương (tiền vào).
+SELECT
+    t.category_id,
+    c.code,
+    c.name,
+    CAST(SUM(t.amount) AS SIGNED) AS income
+FROM transactions t
+LEFT JOIN categories c ON c.id = t.category_id
+WHERE t.amount > 0
+  AND t.occurred_at >= sqlc.arg(from_date)
+  AND t.occurred_at <  sqlc.arg(to_date)
+GROUP BY t.category_id, c.code, c.name
+ORDER BY income DESC, t.category_id;

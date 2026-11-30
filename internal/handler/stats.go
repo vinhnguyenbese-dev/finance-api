@@ -13,6 +13,7 @@ import (
 type StatsService interface {
 	Monthly(ctx context.Context, from, to time.Time) ([]service.MonthTotal, error)
 	ByCategory(ctx context.Context, month time.Time) ([]service.CategoryTotal, error)
+	IncomeByCategory(ctx context.Context, month time.Time) ([]service.CategoryTotal, error)
 }
 
 // StatsHandler serves /stats.
@@ -104,7 +105,7 @@ func (h *StatsHandler) ByCategory(c *gin.Context) {
 			CategoryID: t.CategoryID,
 			Code:       t.Code,
 			Name:       t.Name,
-			Expense:    t.Expense,
+			Expense:    t.Amount,
 			Percent:    t.Percent,
 		})
 	}

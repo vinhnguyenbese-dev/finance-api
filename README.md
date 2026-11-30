@@ -20,8 +20,8 @@ curl localhost:8080/health
 ```
 
 Then open <http://localhost:8080> for the web pages, one per sidebar link:
-**Tổng quan** (the month's totals, six months of income and spending, spending
-by category), **Giao dịch** (the month's transactions, filtered by category,
+**Tổng quan** (the month's totals, six months of income and spending, and
+both by category), **Giao dịch** (the month's transactions, filtered by category,
 each with a category and a note, saved one row at a time or every changed row
 at once with **Lưu tất cả**) and **Nhập dữ liệu** (statement upload, a form
 for manual entries and the list of tags). The API docs are at

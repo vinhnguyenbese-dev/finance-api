@@ -2,6 +2,7 @@ package service
 
 import (
 	"context"
+	"database/sql"
 	"fmt"
 	"time"
 
@@ -15,6 +16,7 @@ const maxStatsMonths = 36
 type StatsRepo interface {
 	MonthlyTotals(ctx context.Context, arg repository.MonthlyTotalsParams) ([]repository.MonthlyTotalsRow, error)
 	CategoryExpenseTotals(ctx context.Context, arg repository.CategoryExpenseTotalsParams) ([]repository.CategoryExpenseTotalsRow, error)
+	CategoryIncomeTotals(ctx context.Context, arg repository.CategoryIncomeTotalsParams) ([]repository.CategoryIncomeTotalsRow, error)
 }
 
 // MonthTotal is the income and expense of one month, both positive VND.
@@ -24,13 +26,14 @@ type MonthTotal struct {
 	Expense int64
 }
 
-// CategoryTotal is the expense of one category in a month.
+// CategoryTotal is the spending (ByCategory) or the income (IncomeByCategory)
+// of one category in a month.
 type CategoryTotal struct {
 	CategoryID *int64 // nil = uncategorized
 	Code       string // "" when uncategorized
 	Name       string
-	Expense    int64   // positive VND
-	Percent    float64 // share of the month's expense, for display only (1 decimal)
+	Amount     int64   // positive VND
+	Percent    float64 // share of the month's total, for display only (1 decimal)
 }
 
 // StatsService computes reports. The sums are done by MySQL (GROUP BY);
@@ -72,7 +75,7 @@ func (s *StatsService) Monthly(ctx context.Context, from, to time.Time) ([]Month
 	return out, nil
 }
 
-// ByCategory returns the expense per category in the month that contains
+// ByCategory returns the spending per category in the month that contains
 // month, largest first, with each category's share of the total.
 func (s *StatsService) ByCategory(ctx context.Context, month time.Time) ([]CategoryTotal, error) {
 	from, to := MonthRange(month)
@@ -80,27 +83,48 @@ func (s *StatsService) ByCategory(ctx context.Context, month time.Time) ([]Categ
 	if err != nil {
 		return nil, fmt.Errorf("category totals %s: %w", from.Format("2006-01"), err)
 	}
-
-	var total int64
-	for _, r := range rows {
-		total += r.Expense
-	}
-
 	out := make([]CategoryTotal, 0, len(rows))
 	for _, r := range rows {
-		name := r.Name.String
-		if !r.CategoryID.Valid {
-			name = "Chưa phân loại"
-		}
-		out = append(out, CategoryTotal{
-			CategoryID: ptrInt64(r.CategoryID),
-			Code:       r.Code.String,
-			Name:       name,
-			Expense:    r.Expense,
-			Percent:    Percent(r.Expense, total),
-		})
+		out = append(out, categoryTotal(r.CategoryID, r.Code, r.Name, r.Expense))
 	}
-	return out, nil
+	return withPercents(out), nil
+}
+
+// IncomeByCategory returns the income per category in the month that
+// contains month, largest first, with each category's share of the total.
+func (s *StatsService) IncomeByCategory(ctx context.Context, month time.Time) ([]CategoryTotal, error) {
+	from, to := MonthRange(month)
+	rows, err := s.repo.CategoryIncomeTotals(ctx, repository.CategoryIncomeTotalsParams{FromDate: from, ToDate: to})
+	if err != nil {
+		return nil, fmt.Errorf("category income totals %s: %w", from.Format("2006-01"), err)
+	}
+	out := make([]CategoryTotal, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, categoryTotal(r.CategoryID, r.Code, r.Name, r.Income))
+	}
+	return withPercents(out), nil
+}
+
+// categoryTotal builds one row of a by-category report. The two reports
+// come from two sqlc row types with the same columns, so they share this.
+func categoryTotal(id sql.NullInt64, code, name sql.NullString, amount int64) CategoryTotal {
+	display := name.String
+	if !id.Valid {
+		display = "Chưa phân loại"
+	}
+	return CategoryTotal{CategoryID: ptrInt64(id), Code: code.String, Name: display, Amount: amount}
+}
+
+// withPercents fills each row's share of the sum of all rows.
+func withPercents(rows []CategoryTotal) []CategoryTotal {
+	var total int64
+	for _, r := range rows {
+		total += r.Amount
+	}
+	for i := range rows {
+		rows[i].Percent = Percent(rows[i].Amount, total)
+	}
+	return rows
 }
 
 // Percent returns part/total in percent, rounded to one decimal. The

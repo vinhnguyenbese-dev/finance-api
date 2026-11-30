@@ -18,6 +18,7 @@
 </dl>
 
 <div class="grid2">
+  <div class="stack">
   <section class="panel" aria-labelledby="trend-title">
     <h2 id="trend-title">Thu và chi 6 tháng gần nhất</h2>
     {{with .Trend}}
@@ -62,24 +63,37 @@
     {{end}}
   </section>
 
+  <section class="panel" aria-labelledby="income-title">
+    <h2 id="income-title">Thu theo danh mục</h2>
+    {{template "catlist" .Earnings}}
+  </section>
+  </div>
+
   <section class="panel" aria-labelledby="cat-title">
     <h2 id="cat-title">Chi theo danh mục</h2>
-    {{if .ByCategory}}
-    <ol class="card cats">
-      {{range .ByCategory}}
-      <li>
-        <a class="cat" href="/ui/transactions?month={{$.MonthValue}}&category={{or .Code "none"}}" aria-label="{{.Name}}: chi {{vnd .Expense}}, {{pct .Percent}}. Xem giao dịch">
-          <span class="cat__name">{{.Name}}</span>
-          <span class="num">{{vnd .Expense}}</span>
-          <span class="num cat__pct">{{pct .Percent}}</span>
-          <span class="cat__bar" aria-hidden="true"><span style="width: {{.Width}}%"></span></span>
-        </a>
-      </li>
-      {{end}}
-    </ol>
-    {{else}}
-    <p class="empty">Chưa có khoản chi nào trong {{monthIn .Month}}.</p>
-    {{end}}
+    {{template "catlist" .Spending}}
   </section>
 </div>
+{{end}}
+
+{{/* catlist draws one by-category panel (a categoryList): spending in the
+     orange series, income in the blue one. Each row links to its
+     transactions. */}}
+{{define "catlist"}}
+{{if .Bars}}
+<ol class="card cats{{if .Income}} cats--in{{end}}">
+  {{range .Bars}}
+  <li>
+    <a class="cat" href="/ui/transactions?month={{$.MonthValue}}&category={{or .Code "none"}}" aria-label="{{.Name}}: {{if $.Income}}thu{{else}}chi{{end}} {{vnd .Amount}}, {{pct .Percent}}. Xem giao dịch">
+      <span class="cat__name">{{.Name}}</span>
+      <span class="num">{{vnd .Amount}}</span>
+      <span class="num cat__pct">{{pct .Percent}}</span>
+      <span class="cat__bar" aria-hidden="true"><span style="width: {{.Width}}%"></span></span>
+    </a>
+  </li>
+  {{end}}
+</ol>
+{{else}}
+<p class="empty">Chưa có khoản {{if .Income}}thu{{else}}chi{{end}} nào trong {{monthIn .Month}}.</p>
+{{end}}
 {{end}}
