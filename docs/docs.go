@@ -258,7 +258,7 @@ const docTemplate = `{
                 }
             },
             "post": {
-                "description": "Records a manual transaction. Without a category the categorizer picks one (learned rules, keywords, then AI).",
+                "description": "Records a manual transaction. Without a category the categorizer picks one (tags, learned rules, then keywords).",
                 "consumes": [
                     "application/json"
                 ],
@@ -493,10 +493,6 @@ const docTemplate = `{
         "handler.transactionResponse": {
             "type": "object",
             "properties": {
-                "ai_confidence": {
-                    "description": "set when the category was suggested by AI",
-                    "type": "integer"
-                },
                 "amount": {
                     "type": "integer"
                 },

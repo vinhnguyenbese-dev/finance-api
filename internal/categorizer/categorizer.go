@@ -1,7 +1,6 @@
 // Package categorizer guesses the category of a transaction from its text.
 //
-// Implementations run from cheap to expensive (learned rules, keywords, AI)
-// and are combined with Chain. A result names a category by its fixed code
+// Implementations (tags, learned rules, keywords) are combined with Chain. A result names a category by its fixed code
 // (food, move, ...), so this package needs no database ids.
 package categorizer
 
@@ -30,8 +29,7 @@ const (
 	// CodeInternal is money moved between the user's own accounts (bank to
 	// e-wallet and back). It is neither income nor expense, so the reports
 	// leave it out (db/query/stats.sql). Only a tag, a learned rule, or the
-	// user sets it, never a keyword or the AI: a wrong guess would hide real
-	// spending.
+	// user sets it, never a keyword: a wrong guess would hide real spending.
 	CodeInternal = "internal"
 )
 
@@ -39,7 +37,6 @@ const (
 const (
 	ByRule    = "rule"
 	ByKeyword = "keyword"
-	ByAI      = "ai"
 )
 
 // Input is the part of a transaction a categorizer may look at.
@@ -51,9 +48,8 @@ type Input struct {
 
 // Result is a categorizer's answer. Code == "" means "no category".
 type Result struct {
-	Code       string
-	Confidence int    // 0-100
-	By         string // ByRule, ByKeyword or ByAI
+	Code string
+	By   string // ByRule or ByKeyword
 }
 
 // Found reports whether the result names a category.
@@ -61,7 +57,7 @@ func (r Result) Found() bool { return r.Code != "" }
 
 // Categorizer guesses a category. It returns a Result without Code when it
 // has no answer, and an error only when it could not do its job (DB down,
-// AI timeout, ...); callers then fall back to the next categorizer.
+// ...); callers then fall back to the next categorizer.
 type Categorizer interface {
 	Categorize(ctx context.Context, in Input) (Result, error)
 }

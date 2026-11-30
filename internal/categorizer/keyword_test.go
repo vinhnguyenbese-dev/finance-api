@@ -36,8 +36,8 @@ func TestKeywordCategorizer(t *testing.T) {
 			if got.Code != tt.want {
 				t.Fatalf("Code = %q, want %q", got.Code, tt.want)
 			}
-			if got.Found() && (got.By != ByKeyword || got.Confidence != 100) {
-				t.Errorf("got %+v, want By=keyword, Confidence=100", got)
+			if got.Found() && got.By != ByKeyword {
+				t.Errorf("got %+v, want By=keyword", got)
 			}
 		})
 	}

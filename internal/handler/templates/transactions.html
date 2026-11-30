@@ -35,7 +35,7 @@
   <tbody>
     {{range .Rows}}{{$row := .}}
     <tr>
-      <td class="tx__date">{{day .OccurredAt}}{{if .UserCorrected}}<span class="tag" title="Bạn đã sửa danh mục này">Đã sửa</span>{{else if .AIConfidence}}<span class="tag tag--ai" title="AI gợi ý, chắc {{.AIConfidence}}%">AI {{.AIConfidence}}%</span>{{end}}</td>
+      <td class="tx__date">{{day .OccurredAt}}{{if .UserCorrected}}<span class="tag" title="Bạn đã sửa danh mục này">Đã sửa</span>{{end}}</td>
       <td class="tx__main">
         <span class="tx__desc" title="{{.Description}}">{{.Description}}</span>
         {{with .Counterparty}}<span class="tx__cp">{{.}}</span>{{end}}

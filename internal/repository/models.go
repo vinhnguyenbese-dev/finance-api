@@ -90,6 +90,5 @@ type Transaction struct {
 	ExternalRef   sql.NullString
 	UserCorrected bool
 	CreatedAt     time.Time
-	AiConfidence  sql.NullInt16
 	Note          sql.NullString
 }

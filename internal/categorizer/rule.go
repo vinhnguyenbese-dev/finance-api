@@ -38,5 +38,5 @@ func (r *RuleCategorizer) Categorize(ctx context.Context, in Input) (Result, err
 	if err != nil {
 		return Result{}, fmt.Errorf("look up rule for %q: %w", key, err)
 	}
-	return Result{Code: code, Confidence: 100, By: ByRule}, nil
+	return Result{Code: code, By: ByRule}, nil
 }

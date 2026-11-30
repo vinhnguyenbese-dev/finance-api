@@ -51,7 +51,6 @@ type Transaction struct {
 	Description   string
 	Counterparty  *string
 	CategoryID    *int64
-	AIConfidence  *int // 0-100 when the category was suggested by AI
 	Source        string
 	ExternalRef   *string
 	UserCorrected bool
@@ -96,14 +95,8 @@ func (s *TransactionService) Create(ctx context.Context, in CreateTransactionInp
 		return Transaction{}, err
 	}
 
-	var aiConfidence sql.NullInt16
 	if in.CategoryCode == "" {
-		guess := s.guessCategory(ctx, in)
-		in.CategoryCode = guess.Code
-		if guess.By == categorizer.ByAI {
-			// Stored even when below the threshold: shows the AI tried.
-			aiConfidence = sql.NullInt16{Int16: int16(guess.Confidence), Valid: true}
-		}
+		in.CategoryCode = s.guessCategory(ctx, in).Code
 	}
 
 	note, err := cleanNote(in.Note)
@@ -126,7 +119,6 @@ func (s *TransactionService) Create(ctx context.Context, in CreateTransactionInp
 		Description:  in.Description,
 		Counterparty: nullString(in.Counterparty),
 		CategoryID:   categoryID,
-		AiConfidence: aiConfidence,
 		Source:       source,
 		ExternalRef:  nullString(in.ExternalRef),
 		Note:         nullString(note),
@@ -318,7 +310,6 @@ func toTransaction(r repository.Transaction) Transaction {
 		Description:   r.Description,
 		Counterparty:  ptrString(r.Counterparty),
 		CategoryID:    ptrInt64(r.CategoryID),
-		AIConfidence:  ptrInt(r.AiConfidence),
 		Source:        string(r.Source),
 		ExternalRef:   ptrString(r.ExternalRef),
 		UserCorrected: r.UserCorrected,
@@ -343,12 +334,4 @@ func ptrInt64(n sql.NullInt64) *int64 {
 		return nil
 	}
 	return &n.Int64
-}
-
-func ptrInt(n sql.NullInt16) *int {
-	if !n.Valid {
-		return nil
-	}
-	v := int(n.Int16)
-	return &v
 }
