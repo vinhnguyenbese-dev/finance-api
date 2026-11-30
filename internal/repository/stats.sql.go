@@ -68,6 +68,63 @@ func (q *Queries) CategoryExpenseTotals(ctx context.Context, arg CategoryExpense
 	return items, nil
 }
 
+const categoryIncomeTotals = `-- name: CategoryIncomeTotals :many
+SELECT
+    t.category_id,
+    c.code,
+    c.name,
+    CAST(SUM(t.amount) AS SIGNED) AS income
+FROM transactions t
+LEFT JOIN categories c ON c.id = t.category_id
+WHERE t.amount > 0
+  AND t.occurred_at >= ?
+  AND t.occurred_at <  ?
+GROUP BY t.category_id, c.code, c.name
+ORDER BY income DESC, t.category_id
+`
+
+type CategoryIncomeTotalsParams struct {
+	FromDate time.Time
+	ToDate   time.Time
+}
+
+type CategoryIncomeTotalsRow struct {
+	CategoryID sql.NullInt64
+	Code       sql.NullString
+	Name       sql.NullString
+	Income     int64
+}
+
+// Tổng thu theo danh mục trong nửa khoảng [from_date, to_date), lớn nhất trước.
+// Giống CategoryExpenseTotals nhưng lấy các khoản dương (tiền vào).
+func (q *Queries) CategoryIncomeTotals(ctx context.Context, arg CategoryIncomeTotalsParams) ([]CategoryIncomeTotalsRow, error) {
+	rows, err := q.db.QueryContext(ctx, categoryIncomeTotals, arg.FromDate, arg.ToDate)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []CategoryIncomeTotalsRow{}
+	for rows.Next() {
+		var i CategoryIncomeTotalsRow
+		if err := rows.Scan(
+			&i.CategoryID,
+			&i.Code,
+			&i.Name,
+			&i.Income,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const monthlyTotals = `-- name: MonthlyTotals :many
 SELECT
     CAST(YEAR(occurred_at) AS SIGNED)                                       AS year,

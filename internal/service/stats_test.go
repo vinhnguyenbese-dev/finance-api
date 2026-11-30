@@ -12,7 +12,14 @@ import (
 type fakeStatsRepo struct {
 	monthly    []repository.MonthlyTotalsRow
 	categories []repository.CategoryExpenseTotalsRow
+	income     []repository.CategoryIncomeTotalsRow
 	gotMonthly repository.MonthlyTotalsParams
+	gotIncome  repository.CategoryIncomeTotalsParams
+}
+
+func (f *fakeStatsRepo) CategoryIncomeTotals(_ context.Context, p repository.CategoryIncomeTotalsParams) ([]repository.CategoryIncomeTotalsRow, error) {
+	f.gotIncome = p
+	return f.income, nil
 }
 
 func (f *fakeStatsRepo) MonthlyTotals(_ context.Context, p repository.MonthlyTotalsParams) ([]repository.MonthlyTotalsRow, error) {
@@ -73,6 +80,26 @@ func TestStatsByCategory(t *testing.T) {
 	}
 	if got[1].CategoryID != nil || got[1].Name != "Chưa phân loại" {
 		t.Errorf("uncategorized row = %+v", got[1])
+	}
+}
+
+func TestStatsIncomeByCategory(t *testing.T) {
+	repo := &fakeStatsRepo{income: []repository.CategoryIncomeTotalsRow{
+		{CategoryID: sql.NullInt64{Int64: 7, Valid: true}, Code: sql.NullString{String: "salary", Valid: true}, Name: sql.NullString{String: "Lương", Valid: true}, Income: 15_000_000},
+		{Income: 5_000_000}, // uncategorized
+	}}
+	got, err := NewStatsService(repo).IncomeByCategory(context.Background(), date("2026-11-15"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if len(got) != 2 || got[0].Code != "salary" || got[0].Amount != 15_000_000 || got[0].Percent != 75 {
+		t.Fatalf("got %+v, want salary 15000000 at 75%%", got)
+	}
+	if got[1].CategoryID != nil || got[1].Name != "Chưa phân loại" || got[1].Percent != 25 {
+		t.Errorf("uncategorized row = %+v", got[1])
+	}
+	if repo.gotIncome.FromDate != date("2026-11-01") || repo.gotIncome.ToDate != date("2026-12-01") {
+		t.Errorf("range = %+v, want November 2026", repo.gotIncome)
 	}
 }
 
