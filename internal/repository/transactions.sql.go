@@ -13,9 +13,9 @@ import (
 
 const createTransaction = `-- name: CreateTransaction :execresult
 INSERT INTO transactions (
-    occurred_at, amount, description, counterparty, category_id, source, external_ref, note
+    occurred_at, amount, description, counterparty, category_id, source, external_ref, note, bank_ref
 ) VALUES (
-    ?, ?, ?, ?, ?, ?, ?, ?
+    ?, ?, ?, ?, ?, ?, ?, ?, ?
 )
 `
 
@@ -28,6 +28,7 @@ type CreateTransactionParams struct {
 	Source       TransactionsSource
 	ExternalRef  sql.NullString
 	Note         sql.NullString
+	BankRef      sql.NullString
 }
 
 // Thêm một giao dịch. MySQL không có RETURNING: lấy id mới qua result.LastInsertId().
@@ -42,18 +43,20 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 		arg.Source,
 		arg.ExternalRef,
 		arg.Note,
+		arg.BankRef,
 	)
 }
 
 const getTransaction = `-- name: GetTransaction :one
 SELECT id, occurred_at, amount, description, counterparty, category_id,
-       source, external_ref, user_corrected, created_at, note
+       external_ref, user_corrected, created_at, note, source, bank_ref
 FROM transactions
 WHERE id = ?
 `
 
 // Một giao dịch theo id. Không có dòng nào thì trả về sql.ErrNoRows.
-// Thứ tự cột khớp struct Transaction mà sqlc sinh ra (note thêm ở 000004 nên đứng cuối).
+// Thứ tự cột khớp struct Transaction mà sqlc sinh ra, không phải thứ tự trong MySQL: sqlc bỏ qua
+// AFTER và đưa cột bị ALTER xuống cuối (note ở 000004; source MODIFY và bank_ref ở 000006).
 func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, error) {
 	row := q.db.QueryRowContext(ctx, getTransaction, id)
 	var i Transaction
@@ -64,18 +67,19 @@ func (q *Queries) GetTransaction(ctx context.Context, id int64) (Transaction, er
 		&i.Description,
 		&i.Counterparty,
 		&i.CategoryID,
-		&i.Source,
 		&i.ExternalRef,
 		&i.UserCorrected,
 		&i.CreatedAt,
 		&i.Note,
+		&i.Source,
+		&i.BankRef,
 	)
 	return i, err
 }
 
 const listTransactionsByDateRange = `-- name: ListTransactionsByDateRange :many
 SELECT id, occurred_at, amount, description, counterparty, category_id,
-       source, external_ref, user_corrected, created_at, note
+       external_ref, user_corrected, created_at, note, source, bank_ref
 FROM transactions
 WHERE occurred_at >= ?
   AND occurred_at <  ?
@@ -89,7 +93,8 @@ type ListTransactionsByDateRangeParams struct {
 
 // Giao dịch trong nửa khoảng [from_date, to_date): lấy trọn một tháng bằng
 // from = ngày 1 tháng này, to = ngày 1 tháng sau. Dùng index idx_transactions_occurred_at.
-// Thứ tự cột khớp struct Transaction mà sqlc sinh ra (note thêm ở 000004 nên đứng cuối).
+// Thứ tự cột khớp struct Transaction mà sqlc sinh ra, không phải thứ tự trong MySQL: sqlc bỏ qua
+// AFTER và đưa cột bị ALTER xuống cuối (note ở 000004; source MODIFY và bank_ref ở 000006).
 func (q *Queries) ListTransactionsByDateRange(ctx context.Context, arg ListTransactionsByDateRangeParams) ([]Transaction, error) {
 	rows, err := q.db.QueryContext(ctx, listTransactionsByDateRange, arg.FromDate, arg.ToDate)
 	if err != nil {
@@ -106,11 +111,12 @@ func (q *Queries) ListTransactionsByDateRange(ctx context.Context, arg ListTrans
 			&i.Description,
 			&i.Counterparty,
 			&i.CategoryID,
-			&i.Source,
 			&i.ExternalRef,
 			&i.UserCorrected,
 			&i.CreatedAt,
 			&i.Note,
+			&i.Source,
+			&i.BankRef,
 		); err != nil {
 			return nil, err
 		}

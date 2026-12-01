@@ -17,6 +17,7 @@ const (
 	TransactionsSourceManual TransactionsSource = "manual"
 	TransactionsSourceCsv    TransactionsSource = "csv"
 	TransactionsSourceXlsx   TransactionsSource = "xlsx"
+	TransactionsSourceEmail  TransactionsSource = "email"
 )
 
 func (e *TransactionsSource) Scan(src interface{}) error {
@@ -86,9 +87,10 @@ type Transaction struct {
 	Description   string
 	Counterparty  sql.NullString
 	CategoryID    sql.NullInt64
-	Source        TransactionsSource
 	ExternalRef   sql.NullString
 	UserCorrected bool
 	CreatedAt     time.Time
 	Note          sql.NullString
+	Source        TransactionsSource
+	BankRef       sql.NullString
 }
