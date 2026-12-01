@@ -154,6 +154,31 @@ func TestClientGet(t *testing.T) {
 	}
 }
 
+func TestClientWatch(t *testing.T) {
+	var got map[string]any
+	mux := http.NewServeMux()
+	mux.HandleFunc("POST /gmail/v1/users/me/watch", func(w http.ResponseWriter, r *http.Request) {
+		_ = json.NewDecoder(r.Body).Decode(&got)
+		w.Header().Set("Content-Type", "application/json")
+		_, _ = w.Write([]byte(`{"historyId":"600","expiration":"1765000000000"}`))
+	})
+	srv := httptest.NewServer(mux)
+	defer srv.Close()
+	c, err := newClient(context.Background(), option.WithEndpoint(srv.URL+"/"), option.WithHTTPClient(srv.Client()))
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	id, exp, err := c.Watch(context.Background(), "projects/p/topics/t")
+	if err != nil || id != 600 || !exp.Equal(time.UnixMilli(1765000000000)) {
+		t.Fatalf("Watch = %d, %v, %v; want 600 and the expiration", id, exp, err)
+	}
+	labels, _ := got["labelIds"].([]any)
+	if got["topicName"] != "projects/p/topics/t" || len(labels) != 1 || labels[0] != "INBOX" || got["labelFilterBehavior"] != "include" {
+		t.Errorf("watch request = %v", got)
+	}
+}
+
 func TestTokenFileRoundTrip(t *testing.T) {
 	path := filepath.Join(t.TempDir(), "token.json")
 	want := &oauth2.Token{AccessToken: "a", RefreshToken: "r", TokenType: "Bearer", Expiry: time.Date(2026, 12, 1, 10, 0, 0, 0, time.UTC)}

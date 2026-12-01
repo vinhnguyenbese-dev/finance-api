@@ -9,6 +9,7 @@ import (
 	"net/mail"
 	"os"
 	"strings"
+	"time"
 
 	"golang.org/x/oauth2/google"
 	gmailapi "google.golang.org/api/gmail/v1"
@@ -131,6 +132,21 @@ func (c *Client) Get(ctx context.Context, id string) (service.Mail, error) {
 		return service.Mail{}, fmt.Errorf("mail %s: %w", id, err)
 	}
 	return mail, nil
+}
+
+// Watch asks Gmail to publish inbox changes to the Pub/Sub topic
+// ("projects/<id>/topics/<name>"). The watch lasts 7 days at most, so it is
+// renewed daily; calling it again only extends it.
+func (c *Client) Watch(ctx context.Context, topic string) (uint64, time.Time, error) {
+	r, err := c.api.Users.Watch(me, &gmailapi.WatchRequest{
+		TopicName:           topic,
+		LabelIds:            []string{"INBOX"},
+		LabelFilterBehavior: "include",
+	}).Context(ctx).Do()
+	if err != nil {
+		return 0, time.Time{}, err
+	}
+	return r.HistoryId, time.UnixMilli(r.Expiration), nil
 }
 
 // senderAddress turns `Name <a@b>` into "a@b", lower case.
