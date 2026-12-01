@@ -69,6 +69,13 @@ type CategoryRule struct {
 	CreatedAt    time.Time
 }
 
+type GmailSync struct {
+	ID           uint8
+	EmailAddress string
+	HistoryID    uint64
+	UpdatedAt    time.Time
+}
+
 type MonthlySummary struct {
 	ID          int64
 	Month       time.Time
