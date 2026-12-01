@@ -13,8 +13,9 @@ import (
 	"github.com/vinhnguyenbese-dev/finance-api/internal/handler"
 )
 
-// newRouter registers every route of the API in one place.
-func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, imp *handler.ImportHandler, stats *handler.StatsHandler, web *handler.WebHandler) *gin.Engine {
+// newRouter registers every route of the API in one place. push is nil when
+// Gmail push is off; then /gmail/push does not exist.
+func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, imp *handler.ImportHandler, stats *handler.StatsHandler, web *handler.WebHandler, push *handler.GmailPushHandler) *gin.Engine {
 	// Release mode unless GIN_MODE says otherwise: no debug route dump on stdout.
 	if os.Getenv(gin.EnvGinMode) == "" {
 		gin.SetMode(gin.ReleaseMode)
@@ -42,6 +43,11 @@ func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, im
 
 	r.GET("/stats/monthly", stats.Monthly)
 	r.GET("/stats/categories", stats.ByCategory)
+
+	// Gmail change notifications from the Pub/Sub push subscription.
+	if push != nil {
+		r.POST("/gmail/push", push.Push)
+	}
 
 	// Swagger UI at /swagger/index.html. Regenerate the spec with
 	// `swag init -g cmd/api/main.go -o docs` after changing an annotation.

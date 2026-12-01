@@ -70,15 +70,23 @@ func (s *ImportService) Import(ctx context.Context, r io.Reader, format string) 
 	for _, e := range rowErrs {
 		res.Errors = append(res.Errors, RowError{Line: e.Line, Message: e.Err.Error()})
 	}
+	return res, s.store(ctx, rows, format, &res)
+}
 
+// store saves rows as transactions from source and counts them in res: new
+// rows as imported, rows already stored (same document or order number) as
+// skipped, rows that break a business rule as errors. Only a database failure
+// stops it.
+func (s *ImportService) store(ctx context.Context, rows []importer.Row, source string, res *ImportResult) error {
 	for _, row := range rows {
 		_, err := s.tx.Create(ctx, CreateTransactionInput{
 			OccurredAt:   row.OccurredAt,
 			Amount:       row.Amount,
 			Description:  row.Description,
 			Counterparty: row.Counterparty,
-			Source:       format,
+			Source:       source,
 			ExternalRef:  row.Ref,
+			BankRef:      row.BankRef,
 		})
 		switch {
 		case err == nil:
@@ -89,10 +97,10 @@ func (s *ImportService) Import(ctx context.Context, r io.Reader, format string) 
 			res.Errors = append(res.Errors, RowError{Line: row.Line, Message: err.Error()})
 		default:
 			// Database down or similar: every following row would fail too.
-			return res, fmt.Errorf("import line %d: %w", row.Line, err)
+			return fmt.Errorf("import line %d: %w", row.Line, err)
 		}
 	}
-	return res, nil
+	return nil
 }
 
 func isValidationError(err error) bool {

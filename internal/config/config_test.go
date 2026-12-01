@@ -71,3 +71,71 @@ func TestLoadSummaryInterval(t *testing.T) {
 		})
 	}
 }
+
+func TestLoadGmail(t *testing.T) {
+	const sync = "token=secrets/token.json creds=secrets/credentials.json sender=receipts@bank.example"
+	const push = "topic=projects/p/topics/gmail audience=https://api.example/gmail/push sa=push@p.iam.gserviceaccount.com"
+	tests := []struct {
+		name    string
+		env     string // space-separated key=value; keys: token creds sender query interval topic audience sa
+		wantErr string
+		check   func(t *testing.T, g Gmail)
+	}{
+		{name: "nothing set: Gmail off", env: "", check: func(t *testing.T, g Gmail) {
+			if g.Enabled() || g.PushEnabled() {
+				t.Errorf("Gmail = %+v, want off", g)
+			}
+		}},
+		{name: "sync with defaults", env: sync, check: func(t *testing.T, g Gmail) {
+			if !g.Enabled() || g.PushEnabled() || g.FirstQuery != "from:receipts@bank.example newer_than:3d" || g.SyncInterval != defaultGmailSyncInterval {
+				t.Errorf("Gmail = %+v", g)
+			}
+		}},
+		{name: "own query and interval", env: sync + " query=from:x interval=1h", check: func(t *testing.T, g Gmail) {
+			if g.FirstQuery != "from:x" || g.SyncInterval != time.Hour {
+				t.Errorf("Gmail = %+v", g)
+			}
+		}},
+		{name: "sync without sender", env: "token=t creds=c", wantErr: "GMAIL_SENDER"},
+		{name: "sync without credentials", env: "token=t sender=s@x", wantErr: "GMAIL_CREDENTIALS_FILE"},
+		{name: "bad interval", env: sync + " interval=soon", wantErr: "GMAIL_SYNC_INTERVAL"},
+		{name: "push", env: sync + " " + push, check: func(t *testing.T, g Gmail) {
+			if !g.PushEnabled() || g.PubSubTopic != "projects/p/topics/gmail" || g.PushAudience != "https://api.example/gmail/push" || g.PushServiceAccount != "push@p.iam.gserviceaccount.com" {
+				t.Errorf("Gmail = %+v", g)
+			}
+		}},
+		{name: "push half configured", env: sync + " topic=projects/p/topics/gmail", wantErr: "GMAIL_PUSH_AUDIENCE"},
+		{name: "push without sync", env: push, wantErr: "GMAIL_TOKEN_FILE"},
+		{name: "topic is not a full name", env: sync + " " + strings.Replace(push, "projects/p/topics/gmail", "gmail", 1), wantErr: "GMAIL_PUBSUB_TOPIC"},
+	}
+	keys := map[string]string{
+		"token": "GMAIL_TOKEN_FILE", "creds": "GMAIL_CREDENTIALS_FILE", "sender": "GMAIL_SENDER",
+		"query": "GMAIL_FIRST_QUERY", "interval": "GMAIL_SYNC_INTERVAL", "topic": "GMAIL_PUBSUB_TOPIC",
+		"audience": "GMAIL_PUSH_AUDIENCE", "sa": "GMAIL_PUSH_SERVICE_ACCOUNT",
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DB_DSN", "u:p@tcp(localhost:3306)/db")
+			for _, name := range keys {
+				t.Setenv(name, "")
+			}
+			for _, kv := range strings.Fields(tt.env) {
+				k, v, _ := strings.Cut(kv, "=")
+				t.Setenv(keys[k], v)
+			}
+
+			cfg, err := Load()
+
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want one naming %s", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			tt.check(t, cfg.Gmail)
+		})
+	}
+}

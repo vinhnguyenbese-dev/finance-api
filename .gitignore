@@ -16,6 +16,8 @@ coverage.*
 .env
 .env.*
 !.env.example
+# Gmail OAuth client and token (cmd/gmail-auth); never commit them
+secrets/
 
 # Real financial data (only db/seed/ sample data is committed)
 *.csv

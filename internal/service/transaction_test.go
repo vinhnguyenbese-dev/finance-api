@@ -40,8 +40,11 @@ func (f *fakeRepo) CreateTransaction(_ context.Context, p repository.CreateTrans
 	if f.failWith != nil {
 		return nil, f.failWith
 	}
+	// The two unique keys of transactions: (source, external_ref) and bank_ref.
+	// Like MySQL, NULLs never collide.
 	for _, r := range f.rows {
-		if p.ExternalRef.Valid && r.Source == p.Source && r.ExternalRef == p.ExternalRef {
+		if (p.ExternalRef.Valid && r.Source == p.Source && r.ExternalRef == p.ExternalRef) ||
+			(p.BankRef.Valid && r.BankRef == p.BankRef) {
 			return nil, &mysql.MySQLError{Number: 1062, Message: "Duplicate entry"}
 		}
 	}
@@ -49,7 +52,7 @@ func (f *fakeRepo) CreateTransaction(_ context.Context, p repository.CreateTrans
 	f.rows[f.nextID] = repository.Transaction{
 		ID: f.nextID, OccurredAt: p.OccurredAt, Amount: p.Amount, Description: p.Description,
 		Counterparty: p.Counterparty, CategoryID: p.CategoryID, Source: p.Source, ExternalRef: p.ExternalRef,
-		Note: p.Note,
+		Note: p.Note, BankRef: p.BankRef,
 	}
 	return fakeResult{id: f.nextID}, nil
 }
@@ -172,6 +175,11 @@ func TestTransactionServiceCreate(t *testing.T) {
 		{name: "zero amount", mutate: func(in *CreateTransactionInput) { in.Amount = 0 }, wantErr: ErrInvalidAmount},
 		{name: "missing date", mutate: func(in *CreateTransactionInput) { in.OccurredAt = time.Time{} }, wantErr: ErrInvalidDate},
 		{name: "blank description", mutate: func(in *CreateTransactionInput) { in.Description = "   " }, wantErr: ErrInvalidDescription},
+		// The columns are VARCHAR(255) characters: too long is a row error,
+		// not a database error that would stop a sync for good.
+		{name: "description of 255 characters", mutate: func(in *CreateTransactionInput) { in.Description = strings.Repeat("ă", 255) }, wantDesc: strings.Repeat("ă", 255)},
+		{name: "description too long", mutate: func(in *CreateTransactionInput) { in.Description = strings.Repeat("ă", 256) }, wantErr: ErrInvalidInput},
+		{name: "counterparty too long", mutate: func(in *CreateTransactionInput) { in.Counterparty = strings.Repeat("a", 256) }, wantErr: ErrInvalidInput},
 		{name: "bad source", mutate: func(in *CreateTransactionInput) { in.Source = "pdf" }, wantErr: ErrInvalidSource},
 		{name: "unknown category", mutate: func(in *CreateTransactionInput) { in.CategoryCode = "nope" }, wantErr: ErrUnknownCategory},
 	}
@@ -376,6 +384,57 @@ func TestUpdateCategoryRollsBackOnError(t *testing.T) {
 	if len(repo.rules) != 0 {
 		t.Errorf("rules = %v, want none", repo.rules)
 	}
+}
+
+// A transaction is a duplicate when it repeats the document number of the
+// same source, or the bank's order number from any source.
+func TestCreateDuplicateBankRefAcrossSources(t *testing.T) {
+	ctx := context.Background()
+	in := func(source, ref, bankRef string) CreateTransactionInput {
+		return CreateTransactionInput{OccurredAt: date("2026-11-30"), Amount: -5000, Description: "x",
+			Source: source, ExternalRef: ref, BankRef: bankRef}
+	}
+
+	t.Run("email source is accepted", func(t *testing.T) {
+		repo := newFakeRepo()
+		tx, err := newTestService(repo, nil).Create(ctx, in("email", "gmail-msg-1", "12345678901"))
+		if err != nil {
+			t.Fatal(err)
+		}
+		if got := repo.rows[tx.ID]; got.Source != "email" || got.BankRef.String != "12345678901" {
+			t.Errorf("stored %+v", got)
+		}
+	})
+	t.Run("same order number from another source", func(t *testing.T) {
+		svc := newTestService(newFakeRepo(), nil)
+		if _, err := svc.Create(ctx, in("xlsx", "5416 - 61797", "12345678901")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Create(ctx, in("email", "gmail-msg-1", "12345678901")); !errors.Is(err, ErrDuplicate) {
+			t.Errorf("err = %v, want ErrDuplicate", err)
+		}
+	})
+	t.Run("same document number without an order number", func(t *testing.T) {
+		svc := newTestService(newFakeRepo(), nil)
+		if _, err := svc.Create(ctx, in("xlsx", "CT1", "")); err != nil {
+			t.Fatal(err)
+		}
+		if _, err := svc.Create(ctx, in("xlsx", "CT1", "")); !errors.Is(err, ErrDuplicate) {
+			t.Errorf("err = %v, want ErrDuplicate", err)
+		}
+	})
+	t.Run("rows without an order number never collide", func(t *testing.T) {
+		repo := newFakeRepo()
+		svc := newTestService(repo, nil)
+		a, errA := svc.Create(ctx, in("xlsx", "CT1", ""))
+		b, errB := svc.Create(ctx, in("xlsx", "CT2", ""))
+		if errA != nil || errB != nil {
+			t.Fatalf("errs = %v, %v", errA, errB)
+		}
+		if repo.rows[a.ID].BankRef.Valid || repo.rows[b.ID].BankRef.Valid {
+			t.Errorf("bank_ref = %+v, %+v; want NULL", repo.rows[a.ID].BankRef, repo.rows[b.ID].BankRef)
+		}
+	})
 }
 
 func TestTransactionServiceNote(t *testing.T) {
