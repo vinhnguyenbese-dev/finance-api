@@ -88,6 +88,7 @@ func run() error {
 			handler.NewImportHandler(importService),
 			handler.NewStatsHandler(statsService),
 			handler.NewWebHandler(txService, statsService, importService),
+			nil, // Gmail push: wired with the Gmail sync once receipts can be imported
 		),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
