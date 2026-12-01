@@ -175,6 +175,11 @@ func TestTransactionServiceCreate(t *testing.T) {
 		{name: "zero amount", mutate: func(in *CreateTransactionInput) { in.Amount = 0 }, wantErr: ErrInvalidAmount},
 		{name: "missing date", mutate: func(in *CreateTransactionInput) { in.OccurredAt = time.Time{} }, wantErr: ErrInvalidDate},
 		{name: "blank description", mutate: func(in *CreateTransactionInput) { in.Description = "   " }, wantErr: ErrInvalidDescription},
+		// The columns are VARCHAR(255) characters: too long is a row error,
+		// not a database error that would stop a sync for good.
+		{name: "description of 255 characters", mutate: func(in *CreateTransactionInput) { in.Description = strings.Repeat("ă", 255) }, wantDesc: strings.Repeat("ă", 255)},
+		{name: "description too long", mutate: func(in *CreateTransactionInput) { in.Description = strings.Repeat("ă", 256) }, wantErr: ErrInvalidInput},
+		{name: "counterparty too long", mutate: func(in *CreateTransactionInput) { in.Counterparty = strings.Repeat("a", 256) }, wantErr: ErrInvalidInput},
 		{name: "bad source", mutate: func(in *CreateTransactionInput) { in.Source = "pdf" }, wantErr: ErrInvalidSource},
 		{name: "unknown category", mutate: func(in *CreateTransactionInput) { in.CategoryCode = "nope" }, wantErr: ErrUnknownCategory},
 	}

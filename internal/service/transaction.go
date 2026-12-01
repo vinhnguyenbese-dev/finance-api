@@ -62,6 +62,11 @@ type Transaction struct {
 // (column transactions.note is VARCHAR(255)).
 const MaxNoteLength = 255
 
+// maxTextLength is the longest description or counterparty, in characters
+// (both columns are VARCHAR(255)). Checking it here turns a too-long bank
+// text into a row error instead of a database error.
+const maxTextLength = 255
+
 // CreateTransactionInput is the data needed to record one transaction.
 type CreateTransactionInput struct {
 	OccurredAt   time.Time
@@ -293,6 +298,10 @@ func validate(in *CreateTransactionInput) (repository.TransactionsSource, error)
 		return "", ErrInvalidDate
 	case in.Description == "":
 		return "", ErrInvalidDescription
+	case utf8.RuneCountInString(in.Description) > maxTextLength:
+		return "", fmt.Errorf("%w: description is longer than %d characters", ErrInvalidInput, maxTextLength)
+	case utf8.RuneCountInString(in.Counterparty) > maxTextLength:
+		return "", fmt.Errorf("%w: counterparty is longer than %d characters", ErrInvalidInput, maxTextLength)
 	}
 
 	switch src := repository.TransactionsSource(in.Source); src {
