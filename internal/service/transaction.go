@@ -69,9 +69,10 @@ type CreateTransactionInput struct {
 	Description  string
 	Counterparty string // optional
 	CategoryCode string // optional; empty = uncategorized
-	Source       string // manual, csv or xlsx; empty means manual
-	ExternalRef  string // optional; statement document number
+	Source       string // manual, csv, xlsx or email; empty means manual
+	ExternalRef  string // optional; statement document number or mail id
 	Note         string // optional; what the money was for
+	BankRef      string // optional; the bank's order number, unique across sources
 }
 
 // TransactionService records and lists transactions.
@@ -122,6 +123,7 @@ func (s *TransactionService) Create(ctx context.Context, in CreateTransactionInp
 		Source:       source,
 		ExternalRef:  nullString(in.ExternalRef),
 		Note:         nullString(note),
+		BankRef:      nullString(in.BankRef),
 	})
 	if err != nil {
 		if repository.IsDuplicateKey(err) {
@@ -282,6 +284,7 @@ func validate(in *CreateTransactionInput) (repository.TransactionsSource, error)
 	in.Counterparty = strings.TrimSpace(in.Counterparty)
 	in.CategoryCode = strings.TrimSpace(in.CategoryCode)
 	in.ExternalRef = strings.TrimSpace(in.ExternalRef)
+	in.BankRef = strings.TrimSpace(in.BankRef)
 
 	switch {
 	case in.Amount == 0:
@@ -295,7 +298,8 @@ func validate(in *CreateTransactionInput) (repository.TransactionsSource, error)
 	switch src := repository.TransactionsSource(in.Source); src {
 	case "":
 		return repository.TransactionsSourceManual, nil
-	case repository.TransactionsSourceManual, repository.TransactionsSourceCsv, repository.TransactionsSourceXlsx:
+	case repository.TransactionsSourceManual, repository.TransactionsSourceCsv, repository.TransactionsSourceXlsx,
+		repository.TransactionsSourceEmail:
 		return src, nil
 	default:
 		return "", ErrInvalidSource

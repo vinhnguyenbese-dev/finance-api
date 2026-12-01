@@ -34,6 +34,29 @@ func TestImportServiceCSV(t *testing.T) {
 	}
 }
 
+// A statement line whose order number is already stored (here from a receipt
+// email) is skipped, even though its document number is new.
+func TestImportServiceSkipsKnownOrderNumber(t *testing.T) {
+	ctx := context.Background()
+	txs := newTestService(newFakeRepo(), nil)
+	if _, err := txs.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-11-30"), Amount: -5000,
+		Description: "NGUYEN VAN A chuyen tien", Source: "email", ExternalRef: "gmail-msg-1", BankRef: "12345678901"}); err != nil {
+		t.Fatal(err)
+	}
+
+	const file = `Ngày,Mô tả,Số tiền,Số CT
+30/11/2026,MBVCB.12345678901.6334ABC.NGUYEN VAN A chuyen tien,-5000,5416 - 61797
+30/11/2026,MBVCB.12345678902.6334ABD.NGUYEN VAN A chuyen tien,-80000,5416 - 61798
+`
+	res, err := NewImportService(txs).Import(ctx, strings.NewReader(file), FormatCSV)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if res.Imported != 1 || res.Skipped != 1 {
+		t.Fatalf("import = %+v, want 1 imported and 1 skipped", res)
+	}
+}
+
 func TestImportServiceErrors(t *testing.T) {
 	ctx := context.Background()
 

@@ -79,6 +79,7 @@ func (s *ImportService) Import(ctx context.Context, r io.Reader, format string) 
 			Counterparty: row.Counterparty,
 			Source:       format,
 			ExternalRef:  row.Ref,
+			BankRef:      row.BankRef,
 		})
 		switch {
 		case err == nil:

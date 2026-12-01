@@ -32,6 +32,7 @@ type Row struct {
 	Description  string
 	Counterparty string
 	Ref          string // document number, used to detect re-imports
+	BankRef      string // the bank's order number, "" when the text has none
 }
 
 // RowError tells which line could not be imported and why.
@@ -171,8 +172,16 @@ func parseRow(rec Record, cols [numColumns]int) (Row, error) {
 	if row.Counterparty == "" {
 		row.Counterparty = counterpartyFromText(row.Description, row.Amount)
 	}
+	if m := orderNumber.FindStringSubmatch(row.Description); m != nil {
+		row.BankRef = m[1]
+	}
 	return row, nil
 }
+
+// orderNumber finds the bank's order number that Vietcombank statements put
+// first in the description, "MBVCB.<order number>.". The transfer receipt
+// emails carry the same number, so it ties a statement line to its email.
+var orderNumber = regexp.MustCompile(`^MBVCB\.(\d+)\.`)
 
 // transferText matches the words a bank writes for a transfer between
 // accounts, as in Vietcombank statements:

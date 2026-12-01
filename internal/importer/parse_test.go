@@ -173,6 +173,31 @@ func TestParseRecordsCounterparty(t *testing.T) {
 	}
 }
 
+func TestParseRecordsBankRef(t *testing.T) {
+	tests := []struct {
+		desc string
+		want string
+	}{
+		{desc: "MBVCB.12345678901.6334ABC.NGUYEN VAN A chuyen tien", want: "12345678901"},
+		{desc: "Ecom.SHOPEE.thanh toan", want: ""},
+		{desc: "MBVCB.notanumber.X", want: ""},
+	}
+	for _, tt := range tests {
+		t.Run(tt.desc, func(t *testing.T) {
+			rows, _, err := ParseRecords([]Record{
+				{Line: 1, Fields: []string{"Ngày", "Nội dung", "Ghi nợ", "Ghi có"}},
+				{Line: 2, Fields: []string{"30/11/2026", tt.desc, "5,000", ""}},
+			})
+			if err != nil || len(rows) != 1 {
+				t.Fatalf("rows = %+v, err = %v", rows, err)
+			}
+			if rows[0].BankRef != tt.want {
+				t.Errorf("BankRef = %q, want %q", rows[0].BankRef, tt.want)
+			}
+		})
+	}
+}
+
 func TestReadCSVNoHeader(t *testing.T) {
 	_, _, err := ReadCSV(strings.NewReader("a,b,c\n1,2,3\n"))
 	if !errors.Is(err, ErrNoHeader) {
