@@ -79,6 +79,7 @@ func run() error {
 	var wg sync.WaitGroup
 	summaryJob := job.NewMonthlySummaryJob(service.NewSummaryService(summaryTx(db)), cfg.SummaryInterval)
 	wg.Go(func() { summaryJob.Run(ctx) }) // stops when ctx is cancelled
+	gmailPush := startGmail(ctx, &wg, cfg.Gmail, queries, importService)
 
 	srv := &http.Server{
 		Addr: ":" + cfg.Port,
@@ -88,7 +89,7 @@ func run() error {
 			handler.NewImportHandler(importService),
 			handler.NewStatsHandler(statsService),
 			handler.NewWebHandler(txService, statsService, importService),
-			nil, // Gmail push: wired with the Gmail sync once receipts can be imported
+			gmailPush, // nil when push is off: no /gmail/push route
 		),
 		ReadHeaderTimeout: 5 * time.Second,
 	}
