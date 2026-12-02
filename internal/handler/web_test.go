@@ -91,6 +91,14 @@ func (f webStats) IncomeByCategory(context.Context, time.Time) ([]service.Catego
 	}, nil
 }
 
+// IncomeSplit: 9tr of needs out of 15tr income, 60%, above the 50% limit.
+func (f webStats) IncomeSplit(context.Context, time.Time) (service.IncomeSplit, error) {
+	if f.err != nil {
+		return service.IncomeSplit{}, f.err
+	}
+	return service.SplitIncome(15_000_000, []service.CategoryTotal{{Code: "food", Group: service.GroupNeed, Amount: 9_000_000}}), nil
+}
+
 type webImport struct{}
 
 func (webImport) Import(_ context.Context, _ io.Reader, format string) (service.ImportResult, error) {
@@ -228,6 +236,18 @@ func TestWebHandler(t *testing.T) {
 				`style="width: 25%"`, // 3tr against the largest, 12tr
 				`<h2 id="cat-title">Chi theo danh mục</h2>`, `<ol class="card cats">`,
 				`aria-label="Ăn uống: chi 45.000` + nbsp + `₫, 100,0%. Xem giao dịch"`,
+			},
+		},
+		{
+			name:       "share of income",
+			req:        get("/ui?month=2026-11"),
+			wantStatus: http.StatusOK,
+			want: []string{
+				`<h2 id="share-title">Tỷ lệ trên tổng thu</h2>`,
+				`<span class="sr-only">Thiết yếu: 9.000.000` + nbsp + `₫, 60,0% tổng thu, tối đa 50,0%, vượt mức</span>`,
+				`style="width: 60%"`, `style="left: 50%"`, // the bar and the limit tick
+				`<span class="sr-only">Còn lại: 6.000.000` + nbsp + `₫, 40,0% tổng thu</span>`,
+				`<span class="sr-only">Tích luỹ: 6.000.000` + nbsp + `₫, 40,0% tổng thu, tối thiểu 20,0%</span>`,
 			},
 		},
 		{

@@ -10,7 +10,7 @@ import (
 )
 
 const getCategoryByCode = `-- name: GetCategoryByCode :one
-SELECT id, code, name, created_at
+SELECT id, code, name, created_at, budget_group
 FROM categories
 WHERE code = ?
 `
@@ -24,12 +24,13 @@ func (q *Queries) GetCategoryByCode(ctx context.Context, code string) (Category,
 		&i.Code,
 		&i.Name,
 		&i.CreatedAt,
+		&i.BudgetGroup,
 	)
 	return i, err
 }
 
 const listCategories = `-- name: ListCategories :many
-SELECT id, code, name, created_at
+SELECT id, code, name, created_at, budget_group
 FROM categories
 ORDER BY id
 `
@@ -49,6 +50,7 @@ func (q *Queries) ListCategories(ctx context.Context) ([]Category, error) {
 			&i.Code,
 			&i.Name,
 			&i.CreatedAt,
+			&i.BudgetGroup,
 		); err != nil {
 			return nil, err
 		}

@@ -16,6 +16,7 @@ SELECT
     t.category_id,
     c.code,
     c.name,
+    c.budget_group,
     CAST(SUM(-t.amount) AS SIGNED) AS expense
 FROM transactions t
 LEFT JOIN categories c ON c.id = t.category_id
@@ -23,7 +24,7 @@ WHERE t.amount < 0
   AND t.occurred_at >= ?
   AND t.occurred_at <  ?
   AND (c.id IS NULL OR c.code <> 'internal')
-GROUP BY t.category_id, c.code, c.name
+GROUP BY t.category_id, c.code, c.name, c.budget_group
 ORDER BY expense DESC, t.category_id
 `
 
@@ -33,15 +34,17 @@ type CategoryExpenseTotalsParams struct {
 }
 
 type CategoryExpenseTotalsRow struct {
-	CategoryID sql.NullInt64
-	Code       sql.NullString
-	Name       sql.NullString
-	Expense    int64
+	CategoryID  sql.NullInt64
+	Code        sql.NullString
+	Name        sql.NullString
+	BudgetGroup NullCategoriesBudgetGroup
+	Expense     int64
 }
 
 // Tổng chi theo danh mục trong nửa khoảng [from_date, to_date), lớn nhất trước.
 // LEFT JOIN để giao dịch chưa phân loại vẫn được tính (category_id NULL).
 // Bỏ qua 'internal' như MonthlyTotals.
+// Kèm nhóm 50/30/20 (budget_group) để tính mỗi nhóm chiếm bao nhiêu % tổng thu.
 func (q *Queries) CategoryExpenseTotals(ctx context.Context, arg CategoryExpenseTotalsParams) ([]CategoryExpenseTotalsRow, error) {
 	rows, err := q.db.QueryContext(ctx, categoryExpenseTotals, arg.FromDate, arg.ToDate)
 	if err != nil {
@@ -55,6 +58,7 @@ func (q *Queries) CategoryExpenseTotals(ctx context.Context, arg CategoryExpense
 			&i.CategoryID,
 			&i.Code,
 			&i.Name,
+			&i.BudgetGroup,
 			&i.Expense,
 		); err != nil {
 			return nil, err

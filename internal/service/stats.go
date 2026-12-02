@@ -32,6 +32,7 @@ type CategoryTotal struct {
 	CategoryID *int64 // nil = uncategorized
 	Code       string // "" when uncategorized
 	Name       string
+	Group      string  // 50/30/20 group (GroupNeed, ...); "" when none. Spending only.
 	Amount     int64   // positive VND
 	Percent    float64 // share of the month's total, for display only (1 decimal)
 }
@@ -85,7 +86,11 @@ func (s *StatsService) ByCategory(ctx context.Context, month time.Time) ([]Categ
 	}
 	out := make([]CategoryTotal, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, categoryTotal(r.CategoryID, r.Code, r.Name, r.Expense))
+		row := categoryTotal(r.CategoryID, r.Code, r.Name, r.Expense)
+		if r.BudgetGroup.Valid {
+			row.Group = string(r.BudgetGroup.CategoriesBudgetGroup)
+		}
+		out = append(out, row)
 	}
 	return withPercents(out), nil
 }

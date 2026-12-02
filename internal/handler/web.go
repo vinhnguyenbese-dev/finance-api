@@ -164,6 +164,7 @@ type pageData struct {
 	Trend    trendChart
 	Spending categoryList // Chi theo danh mục
 	Earnings categoryList // Thu theo danh mục
+	Shares   []shareRow   // Tỷ lệ trên tổng thu; nil when the month has no income
 
 	// Transactions
 	Filter      string // category code, filterNone, or "" for every category
@@ -625,6 +626,12 @@ func (h *WebHandler) loadOverview(ctx context.Context, month time.Time, data *pa
 	data.Spending = categoryList{Bars: newCategoryBars(spending), Month: month, MonthValue: monthValue}
 	data.Earnings = categoryList{Bars: newCategoryBars(earnings), Income: true, Month: month, MonthValue: monthValue}
 
+	split, err := h.stats.IncomeSplit(ctx, month)
+	if err != nil {
+		return err
+	}
+	data.Shares = newShareRows(split)
+
 	txs, err := h.tx.ListByMonth(ctx, month)
 	if err != nil {
 		return err
@@ -763,6 +770,37 @@ func newCategoryBars(totals []service.CategoryTotal) []categoryBar {
 		out = append(out, categoryBar{CategoryTotal: t, Width: service.Percent(t.Amount, largest)})
 	}
 	return out
+}
+
+// shareRow is one line of the "Tỷ lệ trên tổng thu" panel: a budget group
+// (or the saving total) with its bar against the month's income.
+type shareRow struct {
+	service.IncomeShare
+	Width float64 // bar length, % of income, kept within 0..100
+	Mark  float64 // tick at the 50/30/20 limit or target, % of income; 0 = none
+	Kept  bool    // money not spent (left, saving): drawn in the income hue
+	Total bool    // the saving line, set apart from the groups above it
+}
+
+// newShareRows lists the groups, then the saving total; nil without income.
+func newShareRows(split service.IncomeSplit) []shareRow {
+	if split.Groups == nil {
+		return nil
+	}
+	row := func(s service.IncomeShare) shareRow {
+		return shareRow{
+			IncomeShare: s,
+			Width:       min(max(s.Percent, 0), 100),
+			Mark:        max(s.Max, s.Min),
+			Kept:        s.Group == service.GroupLeft || s.Group == service.GroupSaving,
+			Total:       s.Group == service.GroupSaving,
+		}
+	}
+	rows := make([]shareRow, 0, len(split.Groups)+1)
+	for _, g := range split.Groups {
+		rows = append(rows, row(g))
+	}
+	return append(rows, row(split.Saving))
 }
 
 // niceStep returns a round tick step (1, 2, 2.5 or 5 times a power of ten)

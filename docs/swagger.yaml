@@ -67,6 +67,52 @@ definitions:
       skipped:
         type: integer
     type: object
+  handler.incomeShareResponse:
+    properties:
+      amount:
+        description: VND; left and saving are negative when spending exceeds income
+        example: 4000000
+        type: integer
+      group:
+        description: need, want, invest, debt, "" (uncategorized), left, saving
+        example: need
+        type: string
+      max:
+        description: '50/30/20 limit: at most'
+        example: 50
+        type: number
+      min:
+        description: '50/30/20 target: at least'
+        type: number
+      name:
+        example: Thiết yếu
+        type: string
+      off_target:
+        type: boolean
+      percent:
+        description: share of income
+        example: 40
+        type: number
+    type: object
+  handler.incomeSplitResponse:
+    properties:
+      groups:
+        description: need, want, invest, debt, uncategorized (when any), left; empty
+          without income
+        items:
+          $ref: '#/definitions/handler.incomeShareResponse'
+        type: array
+      income:
+        example: 10000000
+        type: integer
+      month:
+        example: 2026-11
+        type: string
+      saving:
+        allOf:
+        - $ref: '#/definitions/handler.incomeShareResponse'
+        description: invest + debt + left; absent without income
+    type: object
   handler.monthTotalResponse:
     properties:
       expense:
@@ -226,6 +272,38 @@ paths:
           schema:
             $ref: '#/definitions/handler.errorResponse'
       summary: Expense per category in a month
+      tags:
+      - stats
+  /stats/income-split:
+    get:
+      description: Splits the month's spending into needs, wants, investment and debt
+        by each category's budget group, as percentages of the month's income, with
+        what is left. Internal transfers are left out. The 50/30/20 rule sets at most
+        50% for needs, 30% for wants, and at least 20% saved (investment, debt and
+        what is left).
+      parameters:
+      - description: Month as YYYY-MM
+        example: 2026-11
+        in: query
+        name: month
+        required: true
+        type: string
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.incomeSplitResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: Spending as shares of income (50/30/20)
       tags:
       - stats
   /stats/monthly:
