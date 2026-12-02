@@ -20,6 +20,7 @@ type Keyword struct {
 // employer writes that note, and the keyword LUONG covers it.
 var DefaultTags = []Keyword{
 	{"FD", CodeFood},
+	{"FDO", CodeEatOut}, // "food out"
 	{"MV", CodeMove},
 	{"BL", CodeBill},
 	{"SPP", CodeShop},
