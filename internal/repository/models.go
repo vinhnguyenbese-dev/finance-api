@@ -156,6 +156,21 @@ type Transaction struct {
 	BankRef       sql.NullString
 }
 
+type TransactionLine struct {
+	TransactionID int64
+	OccurredAt    time.Time
+	Amount        interface{}
+	CategoryID    sql.NullInt64
+}
+
+type TransactionSplit struct {
+	ID            int64
+	TransactionID int64
+	CategoryID    sql.NullInt64
+	Amount        int64
+	CreatedAt     time.Time
+}
+
 type User struct {
 	ID           int64
 	Username     string
