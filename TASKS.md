@@ -369,6 +369,7 @@ Bước phân loại thứ tư từng làm ở đây đã được gỡ ở T27.
 - Danh mục Chuyển nội bộ (`internal`, tag `nb`): tiền chuyển giữa các tài khoản của mình không tính vào thu/chi. Sao kê không có cột đối tác (Vietcombank) thì lấy đối tác từ câu "CT tu ... toi ... tai" trong nội dung, để luật đã học chạy được. *(Đã làm ở T26.)*
 - Gỡ bước phân loại thứ tư và cột độ tin cậy của nó (migration 000005). Chuỗi phân loại còn tag → luật đã học → từ khoá. *(Đã làm ở T27.)*
 - Đọc email biên lai chuyển tiền Vietcombank từ Gmail: đồng bộ theo mốc `historyId` (bảng `gmail_sync`), chống trùng với Excel bằng số lệnh (`bank_ref`), Pub/Sub push qua webhook `/gmail/push`. *(Đã làm ở T28: chạy thật với biên lai ngày 1/12; push qua Pub/Sub còn chờ deploy.)*
+- Tỷ lệ chi trên tổng thu theo quy tắc 50/30/20: thiết yếu, mong muốn, đầu tư, trả nợ, còn lại và tích luỹ, trên trang Tổng quan và `GET /stats/income-split`. Nhóm của mỗi danh mục lưu ở `categories.budget_group` (migration 000008). *(Đã làm ở T30.)*
 
 ## Không làm trước 7/12 (giai đoạn 2)
 

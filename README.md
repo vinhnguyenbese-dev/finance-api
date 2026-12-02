@@ -65,6 +65,7 @@ curl -F "file=@db/seed/sample-statement.csv" localhost:8080/imports
 # Reports
 curl "localhost:8080/stats/monthly?from=2026-01&to=2026-11"
 curl "localhost:8080/stats/categories?month=2026-11"
+curl "localhost:8080/stats/income-split?month=2026-11"
 ```
 
 | Method | Path | |
@@ -77,6 +78,7 @@ curl "localhost:8080/stats/categories?month=2026-11"
 | POST | `/imports` | upload a statement, multipart field `file` |
 | GET | `/stats/monthly?from=YYYY-MM&to=YYYY-MM` | income / expense / net per month |
 | GET | `/stats/categories?month=YYYY-MM` | expense per category with share |
+| GET | `/stats/income-split?month=YYYY-MM` | spending as shares of income by 50/30/20 group (needs, wants, investment, debt, left) |
 
 Errors are JSON `{"error": "..."}`: 400 for bad input, 404 unknown id,
 409 duplicate, 500 with a generic message (details only in the server log).

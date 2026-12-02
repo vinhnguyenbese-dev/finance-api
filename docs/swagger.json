@@ -155,6 +155,48 @@
                 }
             }
         },
+        "/stats/income-split": {
+            "get": {
+                "description": "Splits the month's spending into needs, wants, investment and debt by each category's budget group, as percentages of the month's income, with what is left. Internal transfers are left out. The 50/30/20 rule sets at most 50% for needs, 30% for wants, and at least 20% saved (investment, debt and what is left).",
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "stats"
+                ],
+                "summary": "Spending as shares of income (50/30/20)",
+                "parameters": [
+                    {
+                        "type": "string",
+                        "example": "2026-11",
+                        "description": "Month as YYYY-MM",
+                        "name": "month",
+                        "in": "query",
+                        "required": true
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.incomeSplitResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    }
+                }
+            }
+        },
         "/stats/monthly": {
             "get": {
                 "produces": [
@@ -450,6 +492,70 @@
                 },
                 "skipped": {
                     "type": "integer"
+                }
+            }
+        },
+        "handler.incomeShareResponse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "VND; left and saving are negative when spending exceeds income",
+                    "type": "integer",
+                    "example": 4000000
+                },
+                "group": {
+                    "description": "need, want, invest, debt, \"\" (uncategorized), left, saving",
+                    "type": "string",
+                    "example": "need"
+                },
+                "max": {
+                    "description": "50/30/20 limit: at most",
+                    "type": "number",
+                    "example": 50
+                },
+                "min": {
+                    "description": "50/30/20 target: at least",
+                    "type": "number"
+                },
+                "name": {
+                    "type": "string",
+                    "example": "Thiết yếu"
+                },
+                "off_target": {
+                    "type": "boolean"
+                },
+                "percent": {
+                    "description": "share of income",
+                    "type": "number",
+                    "example": 40
+                }
+            }
+        },
+        "handler.incomeSplitResponse": {
+            "type": "object",
+            "properties": {
+                "groups": {
+                    "description": "need, want, invest, debt, uncategorized (when any), left; empty without income",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.incomeShareResponse"
+                    }
+                },
+                "income": {
+                    "type": "integer",
+                    "example": 10000000
+                },
+                "month": {
+                    "type": "string",
+                    "example": "2026-11"
+                },
+                "saving": {
+                    "description": "invest + debt + left; absent without income",
+                    "allOf": [
+                        {
+                            "$ref": "#/definitions/handler.incomeShareResponse"
+                        }
+                    ]
                 }
             }
         },

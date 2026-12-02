@@ -43,6 +43,7 @@ func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, im
 
 	r.GET("/stats/monthly", stats.Monthly)
 	r.GET("/stats/categories", stats.ByCategory)
+	r.GET("/stats/income-split", stats.IncomeSplit)
 
 	// Gmail change notifications from the Pub/Sub push subscription.
 	if push != nil {
