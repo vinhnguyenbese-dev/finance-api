@@ -30,8 +30,8 @@ func TestStatsIncomeSplit(t *testing.T) {
 	if need.Group != "need" || need.Amount != 9_000_000 || need.Percent != 60 || need.Max != 50 || !need.OffTarget {
 		t.Errorf("need = %+v", need)
 	}
-	if got.Saving.Group != "saving" || got.Saving.Percent != 40 || got.Saving.Min != 20 || got.Saving.OffTarget {
-		t.Errorf("saving = %+v", got.Saving)
+	if save := got.Groups[2]; save.Group != "invest" || save.Percent != 0 || save.Min != 20 || !save.OffTarget {
+		t.Errorf("saving = %+v, want 0%% below a 20%% minimum", save)
 	}
 
 	w = httptest.NewRecorder()

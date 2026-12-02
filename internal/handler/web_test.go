@@ -247,7 +247,7 @@ func TestWebHandler(t *testing.T) {
 				`<span class="sr-only">Thiết yếu: 9.000.000` + nbsp + `₫, 60,0% tổng thu, tối đa 50,0%, vượt mức</span>`,
 				`style="width: 60%"`, `style="left: 50%"`, // the bar and the limit tick
 				`<span class="sr-only">Còn lại: 6.000.000` + nbsp + `₫, 40,0% tổng thu</span>`,
-				`<span class="sr-only">Tích luỹ: 6.000.000` + nbsp + `₫, 40,0% tổng thu, tối thiểu 20,0%</span>`,
+				`<span class="sr-only">Tiết kiệm, đầu tư: 0` + nbsp + `₫, 0,0% tổng thu, tối thiểu 20,0%, chưa đạt</span>`,
 			},
 		},
 		{

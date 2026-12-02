@@ -24,7 +24,7 @@
   {{with .Shares}}
   <ol class="card shares">
     {{range .}}
-    <li class="share{{if .Kept}} share--kept{{end}}{{if .Total}} share--total{{end}}">
+    <li class="share{{if .Kept}} share--kept{{end}}">
       <span class="sr-only">{{.Name}}: {{vnd .Amount}}, {{pct .Percent}} tổng thu{{if .Max}}, tối đa {{pct .Max}}{{end}}{{if .Min}}, tối thiểu {{pct .Min}}{{end}}{{if .OffTarget}}, {{if .Max}}vượt mức{{else}}chưa đạt{{end}}{{end}}</span>
       <span class="share__name" aria-hidden="true">{{.Name}}</span>
       <span class="num" aria-hidden="true">{{vnd .Amount}}</span>
@@ -34,7 +34,7 @@
     </li>
     {{end}}
   </ol>
-  <p class="muted note">Quy tắc 50/30/20: tối đa 50% tổng thu cho thiết yếu, 30% cho mong muốn, tối thiểu 20% để tích luỹ (đầu tư, trả nợ và phần còn lại). Chuyển nội bộ không tính.</p>
+  <p class="muted note">Quy tắc 50/30/20: tối đa 50% tổng thu cho thiết yếu, 30% cho mong muốn, tối thiểu 20% cho tiết kiệm, đầu tư (quỹ khẩn cấp, quỹ chỉ số, vàng). Chuyển nội bộ không tính.</p>
   {{else}}
   <p class="empty">Chưa có khoản thu nào trong {{monthIn .Month}}, nên chưa tính được tỷ lệ.</p>
   {{end}}

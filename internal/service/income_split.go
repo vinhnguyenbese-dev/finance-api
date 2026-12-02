@@ -6,16 +6,16 @@ import (
 )
 
 // Budget groups of the 50/30/20 rule, as stored in categories.budget_group:
-// at most 50% of income on needs, at most 30% on wants, at least 20% saved
-// (invested, used to pay debt, or left over).
+// at most 50% of income on needs, at most 30% on wants, at least 20% saved.
+// What is saved is the invest category: the emergency fund, index funds,
+// gold. Debt repayments and what is left over are shown, with no target.
 const (
 	GroupNeed   = "need"
 	GroupWant   = "want"
-	GroupInvest = "invest"
+	GroupInvest = "invest" // saving and investing: the "20"
 	GroupDebt   = "debt"
 
-	GroupLeft   = "left"   // income not spent
-	GroupSaving = "saving" // invest + debt + left
+	GroupLeft = "left" // income not spent
 )
 
 // Targets of the 50/30/20 rule, in percent of income.
@@ -27,9 +27,9 @@ const (
 
 // IncomeShare is how much of a month's income went to one budget group.
 type IncomeShare struct {
-	Group     string // GroupNeed, ..., GroupLeft, GroupSaving; "" = no group (uncategorized)
+	Group     string // GroupNeed, ..., GroupLeft; "" = no group (uncategorized)
 	Name      string
-	Amount    int64   // VND; only GroupLeft and GroupSaving can be negative (spent more than earned)
+	Amount    int64   // VND; only GroupLeft can be negative (spent more than earned)
 	Percent   float64 // share of income, for display only (1 decimal)
 	Max       float64 // 50/30/20 target: at most this percent; 0 = none
 	Min       float64 // 50/30/20 target: at least this percent; 0 = none
@@ -40,7 +40,6 @@ type IncomeShare struct {
 type IncomeSplit struct {
 	Income int64
 	Groups []IncomeShare // need, want, invest, debt, uncategorized (only when > 0), left; nil without income
-	Saving IncomeShare   // invest + debt + left, the "20" of 50/30/20
 }
 
 // IncomeSplit returns the spending of the month that contains month per
@@ -97,17 +96,13 @@ func SplitIncome(income int64, spending []CategoryTotal) IncomeSplit {
 	need.Max, need.OffTarget = maxNeedPercent, need.Percent > maxNeedPercent
 	want := share(GroupWant, "Mong muốn", sums[GroupWant])
 	want.Max, want.OffTarget = maxWantPercent, want.Percent > maxWantPercent
+	save := share(GroupInvest, "Tiết kiệm, đầu tư", sums[GroupInvest])
+	save.Min, save.OffTarget = minSavingPercent, save.Percent < minSavingPercent
 
-	split.Groups = []IncomeShare{need, want,
-		share(GroupInvest, "Đầu tư", sums[GroupInvest]),
-		share(GroupDebt, "Trả nợ", sums[GroupDebt]),
-	}
+	split.Groups = []IncomeShare{need, want, save, share(GroupDebt, "Trả nợ", sums[GroupDebt])}
 	if sums[""] > 0 {
 		split.Groups = append(split.Groups, share("", "Chưa phân loại", sums[""]))
 	}
 	split.Groups = append(split.Groups, share(GroupLeft, "Còn lại", left))
-
-	split.Saving = share(GroupSaving, "Tích luỹ", sums[GroupInvest]+sums[GroupDebt]+left)
-	split.Saving.Min, split.Saving.OffTarget = minSavingPercent, split.Saving.Percent < minSavingPercent
 	return split
 }

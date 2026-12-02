@@ -778,34 +778,29 @@ func newCategoryBars(totals []service.CategoryTotal) []categoryBar {
 }
 
 // shareRow is one line of the "Tỷ lệ trên tổng thu" panel: a budget group
-// (or the saving total) with its bar against the month's income.
+// with its bar against the month's income.
 type shareRow struct {
 	service.IncomeShare
 	Width float64 // bar length, % of income, kept within 0..100
 	Mark  float64 // tick at the 50/30/20 limit or target, % of income; 0 = none
-	Kept  bool    // money not spent (left, saving): drawn in the income hue
-	Total bool    // the saving line, set apart from the groups above it
+	Kept  bool    // money kept (saved, left over): drawn in the income hue
 }
 
-// newShareRows lists the groups, then the saving total; nil without income.
+// newShareRows lists the groups; nil without income.
 func newShareRows(split service.IncomeSplit) []shareRow {
 	if split.Groups == nil {
 		return nil
 	}
-	row := func(s service.IncomeShare) shareRow {
-		return shareRow{
+	rows := make([]shareRow, 0, len(split.Groups))
+	for _, s := range split.Groups {
+		rows = append(rows, shareRow{
 			IncomeShare: s,
 			Width:       min(max(s.Percent, 0), 100),
 			Mark:        max(s.Max, s.Min),
-			Kept:        s.Group == service.GroupLeft || s.Group == service.GroupSaving,
-			Total:       s.Group == service.GroupSaving,
-		}
+			Kept:        s.Group == service.GroupInvest || s.Group == service.GroupLeft,
+		})
 	}
-	rows := make([]shareRow, 0, len(split.Groups)+1)
-	for _, g := range split.Groups {
-		rows = append(rows, row(g))
-	}
-	return append(rows, row(split.Saving))
+	return rows
 }
 
 // niceStep returns a round tick step (1, 2, 2.5 or 5 times a power of ten)

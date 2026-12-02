@@ -672,12 +672,12 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "amount": {
-                    "description": "VND; left and saving are negative when spending exceeds income",
+                    "description": "VND; left is negative when spending exceeds income",
                     "type": "integer",
                     "example": 4000000
                 },
                 "group": {
-                    "description": "need, want, invest, debt, \"\" (uncategorized), left, saving",
+                    "description": "need, want, invest (saving), debt, \"\" (uncategorized), left",
                     "type": "string",
                     "example": "need"
                 },
@@ -708,7 +708,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "groups": {
-                    "description": "need, want, invest, debt, uncategorized (when any), left; empty without income",
+                    "description": "need, want, invest (saving, at least 20%), debt, uncategorized (when any), left; empty without income",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.incomeShareResponse"
@@ -721,14 +721,6 @@ const docTemplate = `{
                 "month": {
                     "type": "string",
                     "example": "2026-11"
-                },
-                "saving": {
-                    "description": "invest + debt + left; absent without income",
-                    "allOf": [
-                        {
-                            "$ref": "#/definitions/handler.incomeShareResponse"
-                        }
-                    ]
                 }
             }
         },
