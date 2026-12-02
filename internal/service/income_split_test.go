@@ -21,7 +21,7 @@ func TestSplitIncome(t *testing.T) {
 		{Group: GroupInvest, Name: "Tiết kiệm, đầu tư", Amount: 1_000_000, Percent: 10, Min: 20, OffTarget: true},
 		{Group: GroupDebt, Name: "Trả nợ", Amount: 500_000, Percent: 5},
 		{Group: "", Name: "Chưa phân loại", Amount: 200_000, Percent: 2},
-		{Group: GroupLeft, Name: "Còn lại", Amount: 800_000, Percent: 8},
+		{Group: GroupLeft, Name: "Chênh lệch", Amount: 800_000, Percent: 8},
 	}
 	if got.Income != 10_000_000 || len(got.Groups) != len(want) {
 		t.Fatalf("got %+v, want income 10000000 and %d groups", got, len(want))

@@ -103,6 +103,8 @@ func SplitIncome(income int64, spending []CategoryTotal) IncomeSplit {
 	if sums[""] > 0 {
 		split.Groups = append(split.Groups, share("", "Chưa phân loại", sums[""]))
 	}
-	split.Groups = append(split.Groups, share(GroupLeft, "Còn lại", left))
+	// Income minus every expense: the same figure as the overview's
+	// "Chênh lệch" tile, so the lines add up to the income.
+	split.Groups = append(split.Groups, share(GroupLeft, "Chênh lệch", left))
 	return split
 }
