@@ -21,6 +21,9 @@ type fakeRepo struct {
 	nextID     int64
 	failWith   error
 	failRule   error // only UpsertCategoryRule fails
+
+	splits      []repository.TransactionSplit // in insertion order
+	nextSplitID int64
 }
 
 func newFakeRepo() *fakeRepo {
@@ -135,7 +138,60 @@ func (f *fakeRepo) clone() *fakeRepo {
 	for k, v := range f.rules {
 		c.rules[k] = v
 	}
+	c.splits = append([]repository.TransactionSplit(nil), f.splits...)
 	return &c
+}
+
+func (f *fakeRepo) CreateSplit(_ context.Context, p repository.CreateSplitParams) error {
+	if f.failWith != nil {
+		return f.failWith
+	}
+	f.nextSplitID++
+	f.splits = append(f.splits, repository.TransactionSplit{
+		ID: f.nextSplitID, TransactionID: p.TransactionID, CategoryID: p.CategoryID, Amount: p.Amount,
+	})
+	return nil
+}
+
+func (f *fakeRepo) DeleteSplits(_ context.Context, transactionID int64) error {
+	if f.failWith != nil {
+		return f.failWith
+	}
+	var keep []repository.TransactionSplit
+	for _, s := range f.splits {
+		if s.TransactionID != transactionID {
+			keep = append(keep, s)
+		}
+	}
+	f.splits = keep
+	return nil
+}
+
+func (f *fakeRepo) ListSplitsByTransaction(_ context.Context, transactionID int64) ([]repository.TransactionSplit, error) {
+	if f.failWith != nil {
+		return nil, f.failWith
+	}
+	out := []repository.TransactionSplit{}
+	for _, s := range f.splits {
+		if s.TransactionID == transactionID {
+			out = append(out, s)
+		}
+	}
+	return out, nil
+}
+
+func (f *fakeRepo) ListSplitsByDateRange(_ context.Context, p repository.ListSplitsByDateRangeParams) ([]repository.TransactionSplit, error) {
+	if f.failWith != nil {
+		return nil, f.failWith
+	}
+	out := []repository.TransactionSplit{}
+	for _, s := range f.splits {
+		at := f.rows[s.TransactionID].OccurredAt
+		if !at.Before(p.FromDate) && at.Before(p.ToDate) {
+			out = append(out, s)
+		}
+	}
+	return out, nil
 }
 
 // fakeInTx mimics a DB transaction: fn works on a copy, which replaces the
