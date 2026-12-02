@@ -797,7 +797,7 @@ func newShareRows(split service.IncomeSplit) []shareRow {
 			IncomeShare: s,
 			Width:       min(max(s.Percent, 0), 100),
 			Mark:        max(s.Max, s.Min),
-			Kept:        s.Group == service.GroupInvest || s.Group == service.GroupLeft,
+			Kept:        s.Group == service.GroupSave || s.Group == service.GroupLeft,
 		})
 	}
 	return rows

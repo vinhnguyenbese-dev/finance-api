@@ -90,7 +90,7 @@ curl -H "$AUTH" "localhost:8080/stats/income-split?month=2026-11"
 | POST | `/imports` | upload a statement, multipart field `file` |
 | GET | `/stats/monthly?from=YYYY-MM&to=YYYY-MM` | income / expense / net per month |
 | GET | `/stats/categories?month=YYYY-MM` | expense per category with share |
-| GET | `/stats/income-split?month=YYYY-MM` | spending as shares of income by 50/30/20 group (needs, wants, investment, debt, left) |
+| GET | `/stats/income-split?month=YYYY-MM` | spending as shares of income by 50/30/20 group: needs, wants, saving (investment and debt repayments), and what is left |
 
 Errors are JSON `{"error": "..."}`: 400 for bad input, 401 missing or bad token, 404 unknown id,
 409 duplicate, 500 with a generic message (details only in the server log).
@@ -192,7 +192,7 @@ flowchart LR
   uncategorized for the user to pick. Rules come *before* keywords: once the user moves "GRAB FOOD" to food, the
   generic `GRAB → move` keyword must not win again.
 - **Tags in the transfer note.** A short tag written in the note when sending
-  money (`fd com trua`) picks the category on import: `fd` food, `mv` move,
+  money (`fd com trua`) picks the category on import: `fd` food, `fdo` eating out, `mv` move,
   `bl` bill, `spp` shop, `hl` health, `et` entertainment, `tf` transfer, `oth`
   other, `dpt` debt, `invt` invest, and `nb` internal transfer. Tags run
   before learned rules because they are chosen per transaction: the same
