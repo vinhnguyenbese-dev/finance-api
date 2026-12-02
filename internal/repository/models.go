@@ -132,6 +132,15 @@ type MonthlySummary struct {
 	UpdatedAt   time.Time
 }
 
+type RefreshToken struct {
+	ID        int64
+	UserID    int64
+	TokenHash string
+	ExpiresAt time.Time
+	RevokedAt sql.NullTime
+	CreatedAt time.Time
+}
+
 type Transaction struct {
 	ID            int64
 	OccurredAt    time.Time
@@ -145,4 +154,11 @@ type Transaction struct {
 	Note          sql.NullString
 	Source        TransactionsSource
 	BankRef       sql.NullString
+}
+
+type User struct {
+	ID           int64
+	Username     string
+	PasswordHash string
+	CreatedAt    time.Time
 }
