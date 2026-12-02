@@ -79,12 +79,87 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .side__foot .link:hover { color: var(--p-ink); }
 .logout { background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; }
 
-/* Login: one narrow column in the page area. */
-.login { max-width: 400px; }
-.login h1 { font-size: clamp(32px, 2.2vw + 18px, 44px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; margin-bottom: var(--s-2); }
-.login > .muted { margin-bottom: var(--s-6); }
-.login__form { display: grid; gap: var(--s-4); padding: var(--s-5); }
-.login__form .btn { justify-self: start; }
+/* Sign-in: the form on the left, the app's own parts on a lit panel on the
+   right; stacked, form first, below 1024px. No figures before sign-in: the
+   panel shows the 50/30/20 targets, the flow where the data comes from. */
+.auth { min-height: 100svh; }
+.auth__grid { display: grid; grid-template-columns: minmax(0, 5fr) minmax(0, 6fr); min-height: 100svh; }
+.auth__side { display: flex; flex-direction: column; gap: var(--s-6); padding: var(--s-6) var(--gut); }
+.auth__brand { padding: 0; }
+.auth__body { margin: auto 0; width: 100%; max-width: 440px; }
+.auth h1 { font-size: clamp(36px, 1.8vw + 22px, 52px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.05; text-wrap: balance; }
+.auth p { text-wrap: pretty; }
+.auth__lead { margin-top: var(--s-4); font-size: 18px; line-height: 1.55; max-width: 34em; }
+.auth__fact, .auth__note { margin-top: var(--s-3); font-size: 14px; color: var(--p-muted); }
+.auth .notice { margin: var(--s-5) 0 0; }
+.auth__form { display: grid; gap: var(--s-4); margin-top: var(--s-6); }
+.auth__submit { width: 100%; height: var(--field-h); margin-top: var(--s-2); }
+.auth__legal { font-size: 13px; color: var(--p-muted); }
+
+.auth__show {
+  position: relative; display: grid; align-content: center; justify-items: center; gap: var(--s-5);
+  padding: var(--s-7) var(--gut); background: var(--p-panel); border-left: 1px solid var(--line); overflow: hidden;
+}
+/* The lit ground: a faint 48px grid that fades out from the middle. */
+.auth__show::before {
+  content: ""; position: absolute; inset: 0; pointer-events: none;
+  background-image: linear-gradient(var(--grid) 1px, transparent 1px), linear-gradient(90deg, var(--grid) 1px, transparent 1px);
+  background-size: 48px 48px; background-position: center;
+  -webkit-mask-image: radial-gradient(ellipse at 50% 45%, #000 25%, transparent 72%);
+  mask-image: radial-gradient(ellipse at 50% 45%, #000 25%, transparent 72%);
+}
+.frame, .flow { position: relative; width: min(100%, 520px); background: var(--p-bg); border: 1px solid var(--line-strong); border-radius: 12px; }
+.frame { box-shadow: 0 32px 64px -32px rgba(0, 0, 0, .7); }
+.frame__bar { display: flex; align-items: center; gap: 6px; padding: 10px 14px; border-bottom: 1px solid var(--line); font-size: 13px; color: var(--p-muted); }
+.frame__bar i { width: 10px; height: 10px; border-radius: 50%; background: var(--line-strong); }
+.frame__bar span { margin-left: var(--s-2); }
+.frame__body { padding: var(--s-5); }
+.frame__title { font-size: 20px; font-weight: 500; letter-spacing: -0.01em; margin-bottom: var(--s-3); }
+.rule li { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: var(--s-2) var(--s-4); padding: var(--s-3) 0; }
+.rule li + li { border-top: 1px solid var(--line); }
+.rule__target { color: var(--p-muted); font-size: 14px; font-variant-numeric: tabular-nums; }
+.rule b { grid-column: 1 / -1; position: relative; height: 10px; border-left: 1px solid var(--baseline); }
+.rule b::after {
+  content: ""; position: absolute; inset: 0 auto 0 0; width: var(--w); background: var(--series-out);
+  border-radius: 0 4px 4px 0; transform-origin: left; animation: auth-grow 900ms cubic-bezier(.2, .7, .2, 1) 300ms both;
+}
+.rule--kept b::after { background: var(--series-in); }
+
+.flow { display: grid; grid-template-columns: auto minmax(24px, 1fr) auto minmax(24px, 1fr) auto; align-items: center; gap: var(--s-3); padding: var(--s-4) var(--s-5); }
+.flow__node { display: grid; justify-items: center; gap: var(--s-2); font-size: 14px; text-align: center; }
+.flow__icons { display: flex; align-items: center; gap: 8px; height: 32px; }
+.flow__glyph { display: grid; place-items: center; width: 32px; height: 32px; border: 1px solid var(--line-strong); border-radius: var(--r-md); color: var(--p-accent); }
+.flow__glyph svg { width: 18px; height: 18px; }
+.flow__line { position: relative; height: 2px; border-radius: 2px; background: var(--line-strong); overflow: hidden; align-self: start; margin-top: 15px; }
+.flow__line i { position: absolute; top: 0; left: -40%; width: 40%; height: 100%; background: linear-gradient(90deg, transparent, var(--p-accent), transparent); animation: auth-pulse 3s linear 1.2s 1 both; }
+.flow__line:nth-of-type(2) i { animation-delay: 2.7s; }
+/* Hover runs the pulse again (a new name restarts the animation). */
+.flow:hover .flow__line i { animation-name: auth-pulse-again; animation-delay: 0s; }
+.flow:hover .flow__line:nth-of-type(2) i { animation-delay: 1.5s; }
+
+/* The form enters once on load. */
+.auth__body[data-enter] { animation: auth-enter 600ms cubic-bezier(.2, .7, .2, 1) both; }
+
+@keyframes auth-enter { from { opacity: 0; transform: translateY(12px); } }
+@keyframes auth-grow { from { transform: scaleX(0); } }
+@keyframes auth-pulse { to { left: 100%; } }
+@keyframes auth-pulse-again { to { left: 100%; } }
+
+@media (prefers-reduced-motion: reduce) {
+  .auth__body[data-enter], .rule b::after, .flow__line i { animation: none; }
+}
+@media (max-width: 1023px) {
+  .auth__grid { grid-template-columns: minmax(0, 1fr); }
+  .auth__side { min-height: 100svh; }
+  .auth__show { border-left: 0; border-top: 1px solid var(--line); }
+}
+@media (max-width: 639px) {
+  .auth__side { padding-top: var(--s-5); padding-bottom: var(--s-5); }
+  .auth__lead { font-size: 17px; }
+  .frame__body { padding: var(--s-4); }
+  .flow { padding: var(--s-4); gap: var(--s-2); }
+  .flow__node { font-size: 13px; }
+}
 .page { min-width: 0; padding: var(--s-7) var(--gut) var(--s-8); max-width: 1240px; }
 /* The transactions table uses the whole width: descriptions from bank
    statements are long, and every row has a category and a note. */
@@ -368,10 +443,14 @@ input:hover, select:hover { border-color: var(--p-ink); }
 </head>
 <body>
 <a class="skip-link" href="#top">Chuyển tới nội dung</a>
+{{if eq .Page "login"}}
+<main class="auth" id="top">
+  {{template "content" .}}
+</main>
+{{else}}
 <div class="app">
   <aside class="side">
     <a class="brand" href="/ui"><span class="mark" aria-hidden="true"></span>finance-api</a>
-    {{if ne .Page "login"}}
     <nav class="nav" aria-label="Mục chính">
       <a href="/ui?month={{.MonthValue}}"{{if eq .Page "overview"}} aria-current="page"{{end}}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Tổng quan
@@ -388,13 +467,13 @@ input:hover, select:hover { border-color: var(--p-ink); }
       <a class="link health" href="/health">Trạng thái hệ thống</a>
       <form method="post" action="/ui/logout"><button class="link logout" type="submit">Đăng xuất</button></form>
     </div>
-    {{end}}
   </aside>
 
   <main class="page page--{{.Page}}" id="top">
     {{template "content" .}}
   </main>
 </div>
+{{end}}
 </body>
 </html>
 
