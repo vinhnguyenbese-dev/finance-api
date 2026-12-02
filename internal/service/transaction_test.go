@@ -105,6 +105,17 @@ func (f *fakeRepo) UpdateTransactionCategory(_ context.Context, p repository.Upd
 	return nil
 }
 
+func (f *fakeRepo) DeleteTransaction(_ context.Context, id int64) (int64, error) {
+	if f.failWith != nil {
+		return 0, f.failWith
+	}
+	if _, ok := f.rows[id]; !ok {
+		return 0, nil
+	}
+	delete(f.rows, id)
+	return 1, nil
+}
+
 func (f *fakeRepo) UpsertCategoryRule(_ context.Context, p repository.UpsertCategoryRuleParams) error {
 	if f.failRule != nil {
 		return f.failRule
@@ -493,4 +504,30 @@ func TestTransactionServiceNote(t *testing.T) {
 			t.Errorf("%d characters: err = %v, want ok", MaxNoteLength, err)
 		}
 	})
+}
+
+func TestTransactionServiceDelete(t *testing.T) {
+	ctx := context.Background()
+	repo := newFakeRepo()
+	svc := newTestService(repo, nil)
+	tx, err := svc.Create(ctx, CreateTransactionInput{OccurredAt: date("2026-12-02"), Amount: -7000, Description: "nhập nhầm"})
+	if err != nil {
+		t.Fatal(err)
+	}
+
+	if err := svc.Delete(ctx, tx.ID); err != nil {
+		t.Fatalf("Delete = %v, want nil", err)
+	}
+	if _, err := svc.Get(ctx, tx.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("Get after Delete err = %v, want ErrNotFound", err)
+	}
+	// Deleting it again, or an id that never existed, is not found.
+	if err := svc.Delete(ctx, tx.ID); !errors.Is(err, ErrNotFound) {
+		t.Errorf("second Delete err = %v, want ErrNotFound", err)
+	}
+
+	repo.failWith = errors.New("connection refused")
+	if err := svc.Delete(ctx, 99); err == nil || errors.Is(err, ErrNotFound) {
+		t.Errorf("db down err = %v, want the database error", err)
+	}
 }

@@ -56,7 +56,24 @@
         <input type="hidden" name="id" value="{{.ID}}" form="bulk">
         <input type="hidden" name="orig-category-{{.ID}}" value="{{.CategoryCode}}" form="bulk">
         <input type="hidden" name="orig-note-{{.ID}}" value="{{with .Note}}{{.}}{{end}}" form="bulk">
-        <button class="btn btn--secondary btn--sm" type="submit" form="bulk" name="only" value="{{.ID}}">Lưu</button>
+        <div class="tx__btns">
+          <button class="btn btn--secondary btn--sm" type="submit" form="bulk" name="only" value="{{.ID}}">Lưu</button>
+          {{/* Xoá only opens the popup (HTML popover, no JS); the popup's own
+               form deletes, so one click never removes a row. */}}
+          <button class="btn btn--secondary btn--sm tx__del" type="button" popovertarget="del-{{.ID}}">Xoá</button>
+        </div>
+        <div id="del-{{.ID}}" class="confirm" popover role="dialog" aria-labelledby="del-{{.ID}}-title">
+          <p id="del-{{.ID}}-title" class="confirm__title">Xoá giao dịch này?</p>
+          <p class="confirm__what"><span class="muted">{{day .OccurredAt}}</span> {{.Description}}</p>
+          <p class="confirm__amt num">{{if gt .Amount 0}}+{{end}}{{vnd .Amount}}</p>
+          <p class="muted">Không hoàn tác được. Nhập nhầm từ sao kê thì có thể nhập lại file.</p>
+          <form method="post" action="/ui/transactions/{{.ID}}/delete" class="confirm__actions">
+            <input type="hidden" name="month" value="{{$.MonthValue}}">
+            {{with $.Filter}}<input type="hidden" name="filter" value="{{.}}">{{end}}
+            <button class="btn btn--secondary btn--sm" type="button" popovertarget="del-{{.ID}}" popovertargetaction="hide" autofocus>Huỷ</button>
+            <button class="btn btn--danger btn--sm" type="submit">Xoá</button>
+          </form>
+        </div>
       </td>
     </tr>
     {{end}}

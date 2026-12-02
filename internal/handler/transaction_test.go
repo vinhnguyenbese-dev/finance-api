@@ -41,6 +41,10 @@ func (f fakeTxService) Categories(context.Context) ([]service.Category, error) {
 	return nil, f.err
 }
 
+func (f fakeTxService) Delete(context.Context, int64) error {
+	return f.err
+}
+
 func newTestRouter(svc TransactionService) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()

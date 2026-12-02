@@ -23,6 +23,7 @@ type TransactionService interface {
 	ListByMonth(ctx context.Context, month time.Time) ([]service.Transaction, error)
 	UpdateCategory(ctx context.Context, id int64, code, note string) (service.Transaction, error)
 	Categories(ctx context.Context) ([]service.Category, error)
+	Delete(ctx context.Context, id int64) error
 }
 
 // TransactionHandler serves /transactions and /categories.

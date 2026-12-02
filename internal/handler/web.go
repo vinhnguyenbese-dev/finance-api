@@ -83,7 +83,11 @@ var doneNotices = map[string]string{
 	"corrected": "Đã lưu danh mục. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ được xếp vào danh mục này.",
 	"saved":     "Đã lưu các dòng đã sửa. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ theo danh mục bạn chọn.",
 	"nochange":  "Không có dòng nào thay đổi để lưu.",
+	"deleted":   "Đã xoá giao dịch.",
 }
+
+// msgBadID answers a row form whose transaction id is not a positive integer.
+const msgBadID = "Mã giao dịch phải là số nguyên dương."
 
 // errPickCategory: a row of the transactions table was saved without a
 // category (it is still "Chưa phân loại"). Saving needs one.
@@ -369,12 +373,10 @@ func (h *WebHandler) SaveRows(c *gin.Context) {
 	fail := func(status int, text string, items []string) {
 		h.render(c, pageTransactions, status, month, pageData{Filter: filter, Notice: notice{Text: text, Error: true, Items: items}})
 	}
-	badID := "Mã giao dịch phải là số nguyên dương."
-
 	if only := c.PostForm("only"); only != "" {
 		id, err := strconv.ParseInt(only, 10, 64)
 		if err != nil || id <= 0 {
-			fail(http.StatusBadRequest, badID, nil)
+			fail(http.StatusBadRequest, msgBadID, nil)
 			return
 		}
 		if err := h.saveRow(c, id); err != nil {
@@ -391,7 +393,7 @@ func (h *WebHandler) SaveRows(c *gin.Context) {
 	for _, raw := range c.PostFormArray("id") {
 		id, err := strconv.ParseInt(raw, 10, 64)
 		if err != nil || id <= 0 {
-			fail(http.StatusBadRequest, badID, nil)
+			fail(http.StatusBadRequest, msgBadID, nil)
 			return
 		}
 		if rowChanged(c, id) {
@@ -419,6 +421,29 @@ func (h *WebHandler) SaveRows(c *gin.Context) {
 	}
 	text := fmt.Sprintf("Đã lưu %d dòng, %d dòng chưa lưu được:", saved, len(failed))
 	fail(status, text, h.rowLabels(c.Request.Context(), month, changed, failed))
+}
+
+// DeleteRow handles the Xoá button of the confirmation popup on a row
+// (POST /ui/transactions/12/delete): it removes a transaction added by
+// mistake. The row's own Xoá button only opens the popup, so one click never
+// deletes. The answer goes back to the same list (month and category filter).
+func (h *WebHandler) DeleteRow(c *gin.Context) {
+	month := h.formMonth(c)
+	filter := c.PostForm("filter")
+	fail := func(status int, text string) {
+		h.render(c, pageTransactions, status, month, pageData{Filter: filter, Notice: notice{Text: text, Error: true}})
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		fail(http.StatusBadRequest, msgBadID)
+		return
+	}
+	if err := h.tx.Delete(c.Request.Context(), id); err != nil {
+		status, msg := webError(c, err)
+		fail(status, msg)
+		return
+	}
+	redirectTo(c, pageTransactions, month, "deleted", filter)
 }
 
 // rowField names a field of row id in the transactions form: category-12.
