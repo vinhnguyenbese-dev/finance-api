@@ -47,6 +47,20 @@ func (q *Queries) CreateTransaction(ctx context.Context, arg CreateTransactionPa
 	)
 }
 
+const deleteTransaction = `-- name: DeleteTransaction :execrows
+DELETE FROM transactions
+WHERE id = ?
+`
+
+// Xoá một giao dịch nhập nhầm. Trả về số dòng bị xoá: 0 nghĩa là không có id này.
+func (q *Queries) DeleteTransaction(ctx context.Context, id int64) (int64, error) {
+	result, err := q.db.ExecContext(ctx, deleteTransaction, id)
+	if err != nil {
+		return 0, err
+	}
+	return result.RowsAffected()
+}
+
 const getTransaction = `-- name: GetTransaction :one
 SELECT id, occurred_at, amount, description, counterparty, category_id,
        external_ref, user_corrected, created_at, note, source, bank_ref

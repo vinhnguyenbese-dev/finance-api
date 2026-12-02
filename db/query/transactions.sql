@@ -33,3 +33,8 @@ ORDER BY occurred_at, id;
 UPDATE transactions
 SET category_id = ?, note = ?, user_corrected = TRUE
 WHERE id = ?;
+
+-- name: DeleteTransaction :execrows
+-- Xoá một giao dịch nhập nhầm. Trả về số dòng bị xoá: 0 nghĩa là không có id này.
+DELETE FROM transactions
+WHERE id = ?;

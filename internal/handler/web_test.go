@@ -27,7 +27,16 @@ type webTx struct {
 	err     error
 	created *service.CreateTransactionInput
 	saved   []string // one "id code note" per row saved, in order
+	deleted []int64
 	failIDs map[int64]error
+}
+
+func (f *webTx) Delete(_ context.Context, id int64) error {
+	if f.err != nil {
+		return f.err
+	}
+	f.deleted = append(f.deleted, id)
+	return nil
 }
 
 func (f *webTx) Create(_ context.Context, in service.CreateTransactionInput) (service.Transaction, error) {
@@ -115,6 +124,7 @@ func newWebRouter(tx *webTx, stats webStats) *gin.Engine {
 	r.GET("/ui/import", h.ImportPage)
 	r.POST("/ui/transactions", h.Create)
 	r.POST("/ui/transactions/save", h.SaveRows)
+	r.POST("/ui/transactions/:id/delete", h.DeleteRow)
 	r.POST("/ui/imports", h.Import)
 	return r
 }
@@ -396,6 +406,60 @@ func TestWebHandler(t *testing.T) {
 				`<select id="cat-1" name="category-1" form="bulk">`, `<input type="hidden" name="id" value="1" form="bulk">`,
 				`<input type="hidden" name="orig-category-1" value="food" form="bulk">`, `<input type="hidden" name="orig-note-2" value="quà sinh nhật" form="bulk">`,
 				`form="bulk" name="only" value="1">Lưu</button>`},
+		},
+		{
+			// Xoá only opens a popover; its own form, inside the popover,
+			// deletes. The popup names the row so the right one goes.
+			name:       "Xoá opens a confirmation popup",
+			req:        get("/ui/transactions?month=2026-11&category=food"),
+			wantStatus: http.StatusOK,
+			want: []string{`type="button" popovertarget="del-1">Xoá</button>`,
+				`<div id="del-1" class="confirm" popover role="dialog" aria-labelledby="del-1-title">`,
+				`<p id="del-1-title" class="confirm__title">Xoá giao dịch này?</p>`, "CIRCLE K Q1", `<p class="confirm__amt num">−45.000` + nbsp + "₫</p>",
+				`<form method="post" action="/ui/transactions/1/delete"`, `<input type="hidden" name="month" value="2026-11">`,
+				`<input type="hidden" name="filter" value="food">`,
+				`popovertarget="del-1" popovertargetaction="hide" autofocus>Huỷ</button>`},
+		},
+		{
+			name: "Xoá in the popup deletes and goes back to the filtered list",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/2/delete", url.Values{"month": {"2026-11"}, "filter": {"food"}})
+			},
+			wantStatus:   http.StatusSeeOther,
+			wantLocation: "/ui/transactions?category=food&done=deleted&month=2026-11",
+			check: func(t *testing.T, tx *webTx) {
+				if len(tx.deleted) != 1 || tx.deleted[0] != 2 {
+					t.Errorf("deleted = %v, want [2]", tx.deleted)
+				}
+			},
+		},
+		{
+			name:       "deleted notice after redirect",
+			req:        get("/ui/transactions?month=2026-11&done=deleted"),
+			wantStatus: http.StatusOK,
+			want:       []string{"Đã xoá giao dịch."},
+		},
+		{
+			name:   "Xoá on a row that is already gone",
+			svcErr: service.ErrNotFound,
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/1/delete", url.Values{"month": {"2026-11"}})
+			},
+			wantStatus: http.StatusNotFound,
+			want:       []string{"Không tìm thấy giao dịch này.", current("/ui/transactions?month=2026-11")},
+		},
+		{
+			name: "Xoá with a bad id",
+			req: func(*testing.T) *http.Request {
+				return formRequest("/ui/transactions/abc/delete", url.Values{"month": {"2026-11"}})
+			},
+			wantStatus: http.StatusBadRequest,
+			want:       []string{"Mã giao dịch phải là số nguyên dương."},
+			check: func(t *testing.T, tx *webTx) {
+				if len(tx.deleted) != 0 {
+					t.Errorf("deleted = %v, want nothing", tx.deleted)
+				}
+			},
 		},
 		{
 			name:       "saved notice after redirect",

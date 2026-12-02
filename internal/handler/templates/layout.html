@@ -197,7 +197,7 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .tx__c-date { width: 72px; }
 .tx__c-cat { width: 180px; }
 .tx__c-note { width: 240px; }
-.tx__c-act { width: 84px; }
+.tx__c-act { width: 168px; }
 .tx__c-amt { width: 140px; }
 .tx th { font-size: 13px; font-weight: 500; color: var(--p-muted); text-align: left; padding: var(--s-3); border-bottom: 1px solid var(--line); }
 .tx td { padding: 10px var(--s-3); border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -209,7 +209,20 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .tx__cp { font-size: 14px; color: var(--p-muted); }
 .tx__pick select, .tx__note input { height: 36px; font-size: 15px; padding: 0 var(--s-2); }
 .tx__act form { margin: 0; }
-.tx__act .btn { width: 100%; padding: 0 var(--s-3); }
+.tx__btns { display: flex; gap: var(--s-2); }
+.tx__act .btn { flex: 1 1 auto; padding: 0 var(--s-3); }
+.tx__del { color: var(--p-error); }
+.btn--danger { background: var(--p-error); color: var(--p-bg); }
+.btn--danger:hover { background: #ffaba3; }
+/* Delete confirmation: a popover, centered by the browser, closed by Huỷ,
+   Esc or a click outside. No display here: the browser hides it until opened. */
+.confirm { width: min(420px, calc(100vw - 32px)); padding: var(--s-5); border: 1px solid var(--line-strong); border-radius: var(--r-lg); background: var(--p-panel); color: var(--p-ink); }
+.confirm::backdrop { background: rgba(10, 13, 20, .72); }
+.confirm__title { font-size: 18px; font-weight: 600; margin-bottom: var(--s-3); }
+.confirm__what { overflow-wrap: anywhere; }
+.confirm__amt { font-size: 20px; margin: var(--s-2) 0 var(--s-3); }
+.confirm__actions { display: flex; justify-content: flex-end; gap: var(--s-3); margin-top: var(--s-5); }
+.confirm .btn { flex: none; width: auto; padding: 0 var(--s-5); }
 /* The "Lưu tất cả" bar stays on screen while the table scrolls. */
 .tx-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-4); padding: var(--s-3) var(--s-4); background: var(--p-panel); border-bottom: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; }
 .tx-bar p { font-size: 14px; }
@@ -256,7 +269,8 @@ input:hover, select:hover { border-color: var(--p-ink); }
   .tx__c-date { width: 56px; }
   .tx__c-cat { width: 136px; }
   .tx__c-note { width: 150px; }
-  .tx__c-act { width: 68px; }
+  .tx__c-act { width: 76px; }
+  .tx__btns { flex-direction: column; }
   .tx__c-amt { width: 116px; }
   .tx td, .tx th { padding-left: var(--s-2); padding-right: var(--s-2); }
   .grid2 { grid-template-columns: minmax(0, 1fr); }
@@ -292,6 +306,7 @@ input:hover, select:hover { border-color: var(--p-ink); }
   .cat__pct { display: none; }
   .cat { grid-template-columns: minmax(0, 1fr) auto; }
   .tx thead { display: none; }
+  .tx__btns { flex-direction: row; }
   .tx, .tx tbody, .tx tr, .tx td { display: block; }
   .tx tr { display: grid; grid-template-columns: minmax(0, 1fr) auto; gap: var(--s-1) var(--s-3); padding: var(--s-4); border-bottom: 1px solid var(--line); }
   .tx tr:last-child { border-bottom: 0; }
