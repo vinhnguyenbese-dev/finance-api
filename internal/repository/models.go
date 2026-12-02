@@ -11,6 +11,50 @@ import (
 	"time"
 )
 
+type CategoriesBudgetGroup string
+
+const (
+	CategoriesBudgetGroupNeed   CategoriesBudgetGroup = "need"
+	CategoriesBudgetGroupWant   CategoriesBudgetGroup = "want"
+	CategoriesBudgetGroupInvest CategoriesBudgetGroup = "invest"
+	CategoriesBudgetGroupDebt   CategoriesBudgetGroup = "debt"
+)
+
+func (e *CategoriesBudgetGroup) Scan(src interface{}) error {
+	switch s := src.(type) {
+	case []byte:
+		*e = CategoriesBudgetGroup(s)
+	case string:
+		*e = CategoriesBudgetGroup(s)
+	default:
+		return fmt.Errorf("unsupported scan type for CategoriesBudgetGroup: %T", src)
+	}
+	return nil
+}
+
+type NullCategoriesBudgetGroup struct {
+	CategoriesBudgetGroup CategoriesBudgetGroup
+	Valid                 bool // Valid is true if CategoriesBudgetGroup is not NULL
+}
+
+// Scan implements the Scanner interface.
+func (ns *NullCategoriesBudgetGroup) Scan(value interface{}) error {
+	if value == nil {
+		ns.CategoriesBudgetGroup, ns.Valid = "", false
+		return nil
+	}
+	ns.Valid = true
+	return ns.CategoriesBudgetGroup.Scan(value)
+}
+
+// Value implements the driver Valuer interface.
+func (ns NullCategoriesBudgetGroup) Value() (driver.Value, error) {
+	if !ns.Valid {
+		return nil, nil
+	}
+	return string(ns.CategoriesBudgetGroup), nil
+}
+
 type TransactionsSource string
 
 const (
@@ -56,10 +100,11 @@ func (ns NullTransactionsSource) Value() (driver.Value, error) {
 }
 
 type Category struct {
-	ID        int64
-	Code      string
-	Name      string
-	CreatedAt time.Time
+	ID          int64
+	Code        string
+	Name        string
+	CreatedAt   time.Time
+	BudgetGroup NullCategoriesBudgetGroup
 }
 
 type CategoryRule struct {

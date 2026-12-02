@@ -68,7 +68,8 @@ func TestStatsMonthlyInvalidRange(t *testing.T) {
 
 func TestStatsByCategory(t *testing.T) {
 	repo := &fakeStatsRepo{categories: []repository.CategoryExpenseTotalsRow{
-		{CategoryID: sql.NullInt64{Int64: 1, Valid: true}, Code: sql.NullString{String: "bill", Valid: true}, Name: sql.NullString{String: "Hoá đơn", Valid: true}, Expense: 2000},
+		{CategoryID: sql.NullInt64{Int64: 1, Valid: true}, Code: sql.NullString{String: "bill", Valid: true}, Name: sql.NullString{String: "Hoá đơn", Valid: true},
+			BudgetGroup: repository.NullCategoriesBudgetGroup{CategoriesBudgetGroup: repository.CategoriesBudgetGroupNeed, Valid: true}, Expense: 2000},
 		{Expense: 1000}, // uncategorized
 	}}
 	got, err := NewStatsService(repo).ByCategory(context.Background(), date("2026-11-15"))
@@ -78,8 +79,45 @@ func TestStatsByCategory(t *testing.T) {
 	if got[0].Percent != 66.7 || got[1].Percent != 33.3 {
 		t.Errorf("percents = %v, %v; want 66.7, 33.3", got[0].Percent, got[1].Percent)
 	}
+	if got[0].Group != GroupNeed || got[1].Group != "" {
+		t.Errorf("groups = %q, %q; want need and none", got[0].Group, got[1].Group)
+	}
 	if got[1].CategoryID != nil || got[1].Name != "Chưa phân loại" {
 		t.Errorf("uncategorized row = %+v", got[1])
+	}
+}
+
+// IncomeSplit divides the month's spending by its income, from the same
+// totals as the overview (internal transfers already left out by SQL).
+func TestStatsIncomeSplit(t *testing.T) {
+	repo := &fakeStatsRepo{
+		monthly: []repository.MonthlyTotalsRow{{Year: 2026, Month: 11, Income: 10_000_000, Expense: 4_000_000}},
+		categories: []repository.CategoryExpenseTotalsRow{{
+			CategoryID: sql.NullInt64{Int64: 1, Valid: true}, Code: sql.NullString{String: "food", Valid: true},
+			BudgetGroup: repository.NullCategoriesBudgetGroup{CategoriesBudgetGroup: repository.CategoriesBudgetGroupNeed, Valid: true},
+			Expense:     4_000_000,
+		}},
+	}
+	got, err := NewStatsService(repo).IncomeSplit(context.Background(), date("2026-11-15"))
+	if err != nil {
+		t.Fatal(err)
+	}
+	if got.Income != 10_000_000 || len(got.Groups) == 0 || got.Groups[0].Group != GroupNeed || got.Groups[0].Percent != 40 {
+		t.Fatalf("got %+v, want income 10000000 with needs at 40%%", got)
+	}
+	if got.Saving.Percent != 60 {
+		t.Errorf("saving = %+v, want 60%% (nothing else spent)", got.Saving)
+	}
+	if repo.gotMonthly.FromDate != date("2026-11-01") || repo.gotMonthly.ToDate != date("2026-12-01") {
+		t.Errorf("monthly range = %+v, want November 2026", repo.gotMonthly)
+	}
+}
+
+// A month without any transaction has no income: no groups.
+func TestStatsIncomeSplitEmptyMonth(t *testing.T) {
+	got, err := NewStatsService(&fakeStatsRepo{}).IncomeSplit(context.Background(), date("2026-11-15"))
+	if err != nil || got.Income != 0 || got.Groups != nil {
+		t.Errorf("got %+v, %v; want no income and no groups", got, err)
 	}
 }
 
