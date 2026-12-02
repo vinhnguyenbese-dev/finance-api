@@ -53,6 +53,7 @@ func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, im
 	api.POST("/transactions", tx.Create)
 	api.GET("/transactions", tx.List)
 	api.PATCH("/transactions/:id/category", tx.UpdateCategory)
+	api.PUT("/transactions/:id/splits", tx.Split)
 
 	api.POST("/imports", imp.Import)
 

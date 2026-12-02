@@ -28,6 +28,7 @@ type webTx struct {
 	created *service.CreateTransactionInput
 	saved   []string // one "id code note" per row saved, in order
 	deleted []int64
+	split   []string // one "id parts" per split saved, in order
 	failIDs map[int64]error
 }
 
@@ -64,6 +65,14 @@ func (f *webTx) UpdateCategory(_ context.Context, id int64, code, note string) (
 
 func (f *webTx) Categories(context.Context) ([]service.Category, error) {
 	return f.cats, nil
+}
+
+func (f *webTx) Split(_ context.Context, id int64, parts []service.SplitInput) (service.Transaction, error) {
+	if f.err != nil {
+		return service.Transaction{}, f.err
+	}
+	f.split = append(f.split, fmt.Sprintf("%d %v", id, parts))
+	return service.Transaction{ID: id}, nil
 }
 
 type webStats struct{ err error }
