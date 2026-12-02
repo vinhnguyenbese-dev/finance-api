@@ -49,6 +49,10 @@ services:
       # Inside the compose network MySQL is reached by its service name, not localhost.
       DB_DSN: "${MYSQL_USER}:${MYSQL_PASSWORD}@tcp(mysql:3306)/${MYSQL_DATABASE}?parseTime=true"
       SUMMARY_INTERVAL: ${SUMMARY_INTERVAL:-1h}
+      # Sign-in (README, "Sign in"). The API does not start without a secret.
+      JWT_SECRET: ${JWT_SECRET:?set JWT_SECRET in .env, see .env.example}
+      ACCESS_TOKEN_TTL: ${ACCESS_TOKEN_TTL:-15m}
+      REFRESH_TOKEN_TTL: ${REFRESH_TOKEN_TTL:-720h}
       # Gmail sync (README, "Gmail import"). The files live in ./secrets as
       # credentials.json and token.json; an empty GMAIL_TOKEN_FILE keeps it off.
       GMAIL_CREDENTIALS_FILE: ${GMAIL_CREDENTIALS_FILE:+/secrets/credentials.json}

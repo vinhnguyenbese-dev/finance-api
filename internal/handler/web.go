@@ -25,6 +25,7 @@ const (
 	pageOverview     = "overview"     // totals and charts of a month
 	pageTransactions = "transactions" // the month's transactions, by category
 	pageImport       = "import"       // statement upload and the add form
+	pageLogin        = "login"        // sign in; the only page without the sidebar
 )
 
 // pagePaths are the pages' GET URLs: the sidebar links, the month picker's
@@ -33,6 +34,7 @@ var pagePaths = map[string]string{
 	pageOverview:     "/ui",
 	pageTransactions: "/ui/transactions",
 	pageImport:       "/ui/import",
+	pageLogin:        "/ui/login",
 }
 
 // filterNone is the transactions page's filter for uncategorized rows.
@@ -179,6 +181,9 @@ type pageData struct {
 	// Import
 	Add  addForm
 	Tags []tagHint
+
+	// Login
+	Login loginForm
 
 	badFilter bool // Filter named no category: answered with 400
 }

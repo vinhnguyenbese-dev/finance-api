@@ -34,6 +34,8 @@ func errorStatus(c *gin.Context, err error) (int, string) {
 		return http.StatusNotFound, err.Error()
 	case errors.Is(err, service.ErrDuplicate):
 		return http.StatusConflict, err.Error()
+	case errors.Is(err, service.ErrInvalidCredentials), errors.Is(err, service.ErrInvalidToken):
+		return http.StatusUnauthorized, err.Error()
 	case errors.Is(err, service.ErrInvalidAmount),
 		errors.Is(err, service.ErrInvalidDate),
 		errors.Is(err, service.ErrInvalidDescription),

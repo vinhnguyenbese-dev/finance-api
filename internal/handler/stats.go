@@ -69,6 +69,7 @@ type incomeSplitResponse struct {
 // @Success   200   {array}   monthTotalResponse
 // @Failure   400   {object}  errorResponse
 // @Failure   500   {object}  errorResponse
+// @Security  BearerAuth
 // @Router    /stats/monthly [get]
 func (h *StatsHandler) Monthly(c *gin.Context) {
 	from, errFrom := time.Parse(monthLayout, c.Query("from"))
@@ -104,6 +105,7 @@ func (h *StatsHandler) Monthly(c *gin.Context) {
 // @Success   200    {array}   categoryTotalResponse
 // @Failure   400    {object}  errorResponse
 // @Failure   500    {object}  errorResponse
+// @Security  BearerAuth
 // @Router    /stats/categories [get]
 func (h *StatsHandler) ByCategory(c *gin.Context) {
 	month, err := time.Parse(monthLayout, c.Query("month"))
@@ -140,6 +142,7 @@ func (h *StatsHandler) ByCategory(c *gin.Context) {
 // @Success      200    {object}  incomeSplitResponse
 // @Failure      400    {object}  errorResponse
 // @Failure      500    {object}  errorResponse
+// @Security  BearerAuth
 // @Router       /stats/income-split [get]
 func (h *StatsHandler) IncomeSplit(c *gin.Context) {
 	month, err := time.Parse(monthLayout, c.Query("month"))

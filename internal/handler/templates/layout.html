@@ -77,6 +77,14 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .link:hover { text-decoration-color: currentColor; }
 .side__foot .link { font-size: 14px; color: var(--p-muted); width: fit-content; }
 .side__foot .link:hover { color: var(--p-ink); }
+.logout { background: none; border: 0; padding: 0; cursor: pointer; font-family: inherit; }
+
+/* Login: one narrow column in the page area. */
+.login { max-width: 400px; }
+.login h1 { font-size: clamp(32px, 2.2vw + 18px, 44px); font-weight: 500; letter-spacing: -0.03em; line-height: 1.1; margin-bottom: var(--s-2); }
+.login > .muted { margin-bottom: var(--s-6); }
+.login__form { display: grid; gap: var(--s-4); padding: var(--s-5); }
+.login__form .btn { justify-self: start; }
 .page { min-width: 0; padding: var(--s-7) var(--gut) var(--s-8); max-width: 1240px; }
 /* The transactions table uses the whole width: descriptions from bank
    statements are long, and every row has a category and a note. */
@@ -363,6 +371,7 @@ input:hover, select:hover { border-color: var(--p-ink); }
 <div class="app">
   <aside class="side">
     <a class="brand" href="/ui"><span class="mark" aria-hidden="true"></span>finance-api</a>
+    {{if ne .Page "login"}}
     <nav class="nav" aria-label="Mục chính">
       <a href="/ui?month={{.MonthValue}}"{{if eq .Page "overview"}} aria-current="page"{{end}}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 20V10M10 20V4M16 20v-7M22 20H2"/></svg>Tổng quan
@@ -377,7 +386,9 @@ input:hover, select:hover { border-color: var(--p-ink); }
     <div class="side__foot">
       <a class="link" href="/swagger/index.html">Tài liệu API</a>
       <a class="link health" href="/health">Trạng thái hệ thống</a>
+      <form method="post" action="/ui/logout"><button class="link logout" type="submit">Đăng xuất</button></form>
     </div>
+    {{end}}
   </aside>
 
   <main class="page page--{{.Page}}" id="top">

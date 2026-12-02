@@ -1,0 +1,23 @@
+{{define "title"}}Đăng nhập{{end}}
+
+{{define "content"}}
+<div class="login">
+  <h1>Đăng nhập</h1>
+  <p class="muted">Dữ liệu tài chính chỉ hiện sau khi đăng nhập.</p>
+
+  {{template "notice" .Notice}}
+
+  <form class="card login__form" method="post" action="/ui/login">
+    <input type="hidden" name="next" value="{{.Login.Next}}">
+    <div class="field">
+      <label for="username">Tên đăng nhập</label>
+      <input id="username" name="username" autocomplete="username" required autofocus value="{{.Login.Username}}">
+    </div>
+    <div class="field">
+      <label for="password">Mật khẩu</label>
+      <input id="password" name="password" type="password" autocomplete="current-password" required>
+    </div>
+    <button class="btn btn--primary" type="submit">Đăng nhập</button>
+  </form>
+</div>
+{{end}}

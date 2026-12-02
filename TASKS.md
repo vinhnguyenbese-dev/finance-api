@@ -371,6 +371,7 @@ Bước phân loại thứ tư từng làm ở đây đã được gỡ ở T27.
 - Đọc email biên lai chuyển tiền Vietcombank từ Gmail: đồng bộ theo mốc `historyId` (bảng `gmail_sync`), chống trùng với Excel bằng số lệnh (`bank_ref`), Pub/Sub push qua webhook `/gmail/push`. *(Đã làm ở T28: chạy thật với biên lai ngày 1/12; push qua Pub/Sub còn chờ deploy.)*
 - Nút Xoá cạnh nút Lưu ở trang Giao dịch, hỏi lại bằng popup trước khi xoá, để gỡ giao dịch nhập nhầm. *(Đã làm ở T29: popover HTML, không cần JS; route `POST /ui/transactions/:id/delete`.)*
 - Tỷ lệ chi trên tổng thu theo quy tắc 50/30/20: thiết yếu, mong muốn, đầu tư, trả nợ, còn lại và tích luỹ, trên trang Tổng quan và `GET /stats/income-split`. Nhóm của mỗi danh mục lưu ở `categories.budget_group` (migration 000008). *(Đã làm ở T30.)*
+- Đăng nhập JWT: một tài khoản (`go run ./cmd/create-user`), access token 15 phút (HS256) và refresh token 30 ngày lưu dạng SHA-256, đổi mới mỗi lần refresh, dùng lại token cũ thì thu hồi mọi phiên. API nhận `Authorization: Bearer`, trang `/ui` dùng cookie HttpOnly và có trang đăng nhập (migration 000009). *(Đã làm ở T32.)*
 
 ## Không làm trước 7/12 (giai đoạn 2)
 

@@ -80,6 +80,7 @@ type categoryResponse struct {
 // @Success      201   {object}  transactionResponse
 // @Failure      400   {object}  errorResponse
 // @Failure      500   {object}  errorResponse
+// @Security  BearerAuth
 // @Router       /transactions [post]
 func (h *TransactionHandler) Create(c *gin.Context) {
 	var req createTransactionRequest
@@ -118,6 +119,7 @@ func (h *TransactionHandler) Create(c *gin.Context) {
 // @Success   200    {array}   transactionResponse
 // @Failure   400    {object}  errorResponse
 // @Failure   500    {object}  errorResponse
+// @Security  BearerAuth
 // @Router    /transactions [get]
 func (h *TransactionHandler) List(c *gin.Context) {
 	month, err := time.Parse(monthLayout, c.Query("month"))
@@ -151,6 +153,7 @@ func (h *TransactionHandler) List(c *gin.Context) {
 // @Failure      400   {object}  errorResponse
 // @Failure      404   {object}  errorResponse
 // @Failure      500   {object}  errorResponse
+// @Security  BearerAuth
 // @Router       /transactions/{id}/category [patch]
 func (h *TransactionHandler) UpdateCategory(c *gin.Context) {
 	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
@@ -179,6 +182,7 @@ func (h *TransactionHandler) UpdateCategory(c *gin.Context) {
 // @Produce   json
 // @Success   200  {array}   categoryResponse
 // @Failure   500  {object}  errorResponse
+// @Security  BearerAuth
 // @Router    /categories [get]
 func (h *TransactionHandler) Categories(c *gin.Context) {
 	cats, err := h.svc.Categories(c.Request.Context())

@@ -54,6 +54,7 @@ type rowErrorOutput struct {
 // @Success      200   {object}  importResponse
 // @Failure      400   {object}  errorResponse
 // @Failure      500   {object}  errorResponse
+// @Security  BearerAuth
 // @Router       /imports [post]
 func (h *ImportHandler) Import(c *gin.Context) {
 	f, format, err := openUpload(c)
