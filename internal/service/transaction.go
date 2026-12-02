@@ -26,6 +26,7 @@ type TransactionRepo interface {
 	GetTransaction(ctx context.Context, id int64) (repository.Transaction, error)
 	ListTransactionsByDateRange(ctx context.Context, arg repository.ListTransactionsByDateRangeParams) ([]repository.Transaction, error)
 	UpdateTransactionCategory(ctx context.Context, arg repository.UpdateTransactionCategoryParams) error
+	DeleteTransaction(ctx context.Context, id int64) (int64, error)
 	UpsertCategoryRule(ctx context.Context, arg repository.UpsertCategoryRuleParams) error
 	GetCategoryByCode(ctx context.Context, code string) (repository.Category, error)
 	ListCategories(ctx context.Context) ([]repository.Category, error)
@@ -154,6 +155,20 @@ func (s *TransactionService) Get(ctx context.Context, id int64) (Transaction, er
 		return Transaction{}, fmt.Errorf("get transaction %d: %w", id, err)
 	}
 	return toTransaction(row), nil
+}
+
+// Delete removes transaction id, for one added by mistake; ErrNotFound when
+// there is none. A rule learned from it stays: rules belong to the
+// counterparty, not to one transaction.
+func (s *TransactionService) Delete(ctx context.Context, id int64) error {
+	n, err := s.repo.DeleteTransaction(ctx, id)
+	if err != nil {
+		return fmt.Errorf("delete transaction %d: %w", id, err)
+	}
+	if n == 0 {
+		return ErrNotFound
+	}
+	return nil
 }
 
 // ListByMonth returns the transactions of the month that contains month,
