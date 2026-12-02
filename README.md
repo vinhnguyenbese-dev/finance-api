@@ -14,12 +14,12 @@ Docker Compose · GitHub Actions
 Needs Docker.
 
 ```bash
-cp .env.example .env
+cp .env.example .env    # then fill in JWT_SECRET (.env.example shows how to make one)
 docker compose up -d --build
-curl localhost:8080/health
+go run ./cmd/create-user -username <name>    # asks for a password twice, without echo
 ```
 
-Then open <http://localhost:8080> for the web pages, one per sidebar link:
+Then open <http://localhost:8080> and sign in. The web pages, one per sidebar link:
 **Tổng quan** (the month's totals, six months of income and spending, and
 both by category), **Giao dịch** (the month's transactions, filtered by category,
 each with a category and a note, saved one row at a time or every changed row
@@ -41,36 +41,48 @@ then `go run ./cmd/api`.
 
 ## API examples
 
+Every route except `/health`, `/swagger`, `/auth/*` and `/gmail/push` needs
+an access token. In Swagger UI, paste it into **Authorize**.
+
 ```bash
+# Sign in: a 15-minute access token and a 30-day refresh token.
+TOKEN=$(curl -s -X POST localhost:8080/auth/login -H "Content-Type: application/json" \
+  -d '{"username":"<name>","password":"<password>"}' | jq -r .access_token)
+AUTH="Authorization: Bearer $TOKEN"
+# When it expires: POST /auth/refresh {"refresh_token": "..."} gives a new pair.
+
 # Categories
-curl localhost:8080/categories
+curl -H "$AUTH" localhost:8080/categories
 
 # Add a transaction (amount in VND: negative = expense). No category given:
 # it is guessed, here "move" because of the keyword GRAB.
-curl -X POST localhost:8080/transactions -H "Content-Type: application/json" \
+curl -H "$AUTH" -X POST localhost:8080/transactions -H "Content-Type: application/json" \
   -d '{"occurred_at":"2026-11-20","amount":-38000,"description":"GRAB*TRIP","counterparty":"GRAB"}'
 
 # List a month
-curl "localhost:8080/transactions?month=2026-11"
+curl -H "$AUTH" "localhost:8080/transactions?month=2026-11"
 
 # Correct a category. The API also learns "this counterparty -> this category".
-curl -X PATCH localhost:8080/transactions/1/category -H "Content-Type: application/json" \
+curl -H "$AUTH" -X PATCH localhost:8080/transactions/1/category -H "Content-Type: application/json" \
   -d '{"category":"food"}'
 
 # Import a statement (.csv or .xlsx). Bad lines are reported, good ones imported,
 # re-importing the same file skips rows already there.
-curl -F "file=@db/seed/sample-statement.csv" localhost:8080/imports
+curl -H "$AUTH" -F "file=@db/seed/sample-statement.csv" localhost:8080/imports
 # {"imported":8,"skipped":0,"errors":[{"line":10,"error":"amount \"-1,5\" has a fraction of a đồng"}, ...]}
 
 # Reports
-curl "localhost:8080/stats/monthly?from=2026-01&to=2026-11"
-curl "localhost:8080/stats/categories?month=2026-11"
-curl "localhost:8080/stats/income-split?month=2026-11"
+curl -H "$AUTH" "localhost:8080/stats/monthly?from=2026-01&to=2026-11"
+curl -H "$AUTH" "localhost:8080/stats/categories?month=2026-11"
+curl -H "$AUTH" "localhost:8080/stats/income-split?month=2026-11"
 ```
 
 | Method | Path | |
 |---|---|---|
 | GET | `/health` | 200 when the database answers, 503 otherwise |
+| POST | `/auth/login` | username and password → access token (JWT, 15 min) and refresh token; no token needed |
+| POST | `/auth/refresh` | refresh token → new pair; the old refresh token stops working |
+| POST | `/auth/logout` | revoke a refresh token |
 | GET | `/categories` | all categories |
 | POST | `/transactions` | add one (validated, auto-categorized) |
 | GET | `/transactions?month=YYYY-MM` | transactions of a month |
@@ -80,7 +92,7 @@ curl "localhost:8080/stats/income-split?month=2026-11"
 | GET | `/stats/categories?month=YYYY-MM` | expense per category with share |
 | GET | `/stats/income-split?month=YYYY-MM` | spending as shares of income by 50/30/20 group (needs, wants, investment, debt, left) |
 
-Errors are JSON `{"error": "..."}`: 400 for bad input, 404 unknown id,
+Errors are JSON `{"error": "..."}`: 400 for bad input, 401 missing or bad token, 404 unknown id,
 409 duplicate, 500 with a generic message (details only in the server log).
 
 ## Gmail import (transfer receipts)
@@ -165,6 +177,15 @@ flowchart LR
   The reports are `GROUP BY` / `SUM` queries, which are clearer in SQL anyway.
 - **Schema is owned by migrations** (`migrations/`, golang-migrate, every
   `up` has a `down`). Seed data is separate (`db/seed/`) and fake.
+- **Sign-in: short JWT, revocable refresh token.** The access token is an
+  HS256 JWT checked without the database, so it lasts only 15 minutes. The
+  refresh token is 256 random bits stored as a SHA-256 hash; each refresh
+  retires it and issues a new pair, and a retired token coming back (copied
+  or stolen) signs out every session. Passwords are bcrypt (cost 12); an
+  unknown username takes as long as a wrong password. The API takes the
+  token from `Authorization: Bearer`; the web pages keep both tokens in
+  HttpOnly, SameSite=Lax cookies and refresh them on the fly. One account,
+  shared data: `users` exists so more accounts can come later.
 - **Categorizer as a chain.** A `Chain` of `Categorizer`s stops at the first
   answer: tags the user writes in the transfer note, rules learned from the
   user's corrections, then an ordered keyword list. Anything else stays

@@ -17,6 +17,9 @@ const (
 	defaultPort              = "8080"
 	defaultSummaryInterval   = time.Hour
 	defaultGmailSyncInterval = 10 * time.Minute
+	defaultAccessTokenTTL    = 15 * time.Minute
+	defaultRefreshTokenTTL   = 30 * 24 * time.Hour
+	minJWTSecretBytes        = 32 // 256 bits, the size of an HS256 key
 )
 
 // Config holds every setting the API needs at startup.
@@ -27,7 +30,16 @@ type Config struct {
 	// SummaryInterval is how often the monthly summary job runs.
 	SummaryInterval time.Duration
 
+	Auth  Auth
 	Gmail Gmail
+}
+
+// Auth holds the sign-in settings. Every page and API route except /health,
+// /swagger, /auth/* and /gmail/push needs a token, so JWT_SECRET is required.
+type Auth struct {
+	JWTSecret  []byte        // HMAC key that signs access tokens
+	AccessTTL  time.Duration // lifetime of an access token
+	RefreshTTL time.Duration // lifetime of a refresh token
 }
 
 // Gmail holds the settings for reading transfer receipts from Gmail. Without
@@ -72,6 +84,12 @@ func Load() (Config, error) {
 		return Config{}, err
 	}
 
+	auth, err := loadAuth()
+	if err != nil {
+		return Config{}, err
+	}
+	cfg.Auth = auth
+
 	gmail, err := loadGmail()
 	if err != nil {
 		return Config{}, err
@@ -79,6 +97,29 @@ func Load() (Config, error) {
 	cfg.Gmail = gmail
 
 	return cfg, nil
+}
+
+// loadAuth reads JWT_SECRET and the token lifetimes.
+func loadAuth() (Auth, error) {
+	a := Auth{AccessTTL: defaultAccessTokenTTL, RefreshTTL: defaultRefreshTokenTTL}
+	secret := os.Getenv("JWT_SECRET")
+	if secret == "" {
+		return Auth{}, fmt.Errorf("missing required env var JWT_SECRET (a random string of at least %d bytes)", minJWTSecretBytes)
+	}
+	if len(secret) < minJWTSecretBytes {
+		return Auth{}, fmt.Errorf("env var JWT_SECRET must be at least %d bytes, got %d", minJWTSecretBytes, len(secret))
+	}
+	a.JWTSecret = []byte(secret)
+	if err := durationEnv("ACCESS_TOKEN_TTL", &a.AccessTTL); err != nil {
+		return Auth{}, err
+	}
+	if err := durationEnv("REFRESH_TOKEN_TTL", &a.RefreshTTL); err != nil {
+		return Auth{}, err
+	}
+	if a.RefreshTTL <= a.AccessTTL {
+		return Auth{}, fmt.Errorf("env var REFRESH_TOKEN_TTL (%s) must be longer than ACCESS_TOKEN_TTL (%s)", a.RefreshTTL, a.AccessTTL)
+	}
+	return a, nil
 }
 
 // loadGmail reads the GMAIL_* variables. A half-configured feature is an

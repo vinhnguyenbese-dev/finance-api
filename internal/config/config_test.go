@@ -23,6 +23,7 @@ func TestLoad(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("PORT", tt.port)
 			t.Setenv("DB_DSN", tt.dsn)
+			t.Setenv("JWT_SECRET", testJWTSecret)
 
 			cfg, err := Load()
 
@@ -59,6 +60,7 @@ func TestLoadSummaryInterval(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.env, func(t *testing.T) {
 			t.Setenv("DB_DSN", "u:p@tcp(localhost:3306)/db")
+			t.Setenv("JWT_SECRET", testJWTSecret)
 			t.Setenv("SUMMARY_INTERVAL", tt.env)
 
 			cfg, err := Load()
@@ -116,6 +118,7 @@ func TestLoadGmail(t *testing.T) {
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			t.Setenv("DB_DSN", "u:p@tcp(localhost:3306)/db")
+			t.Setenv("JWT_SECRET", testJWTSecret)
 			for _, name := range keys {
 				t.Setenv(name, "")
 			}
@@ -136,6 +139,46 @@ func TestLoadGmail(t *testing.T) {
 				t.Fatal(err)
 			}
 			tt.check(t, cfg.Gmail)
+		})
+	}
+}
+
+const testJWTSecret = "0123456789abcdef0123456789abcdef"
+
+func TestLoadAuth(t *testing.T) {
+	tests := []struct {
+		name                    string
+		secret, access, refresh string
+		wantAccess, wantRefresh time.Duration
+		wantErr                 string
+	}{
+		{name: "defaults", secret: testJWTSecret, wantAccess: 15 * time.Minute, wantRefresh: 30 * 24 * time.Hour},
+		{name: "custom lifetimes", secret: testJWTSecret, access: "5m", refresh: "168h", wantAccess: 5 * time.Minute, wantRefresh: 168 * time.Hour},
+		{name: "no secret", wantErr: "JWT_SECRET"},
+		{name: "short secret", secret: "too short", wantErr: "at least 32"},
+		{name: "bad lifetime", secret: testJWTSecret, access: "soon", wantErr: "ACCESS_TOKEN_TTL"},
+		{name: "refresh not longer than access", secret: testJWTSecret, access: "1h", refresh: "30m", wantErr: "REFRESH_TOKEN_TTL"},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			t.Setenv("DB_DSN", "u:p@tcp(localhost:3306)/db")
+			t.Setenv("JWT_SECRET", tt.secret)
+			t.Setenv("ACCESS_TOKEN_TTL", tt.access)
+			t.Setenv("REFRESH_TOKEN_TTL", tt.refresh)
+
+			cfg, err := Load()
+			if tt.wantErr != "" {
+				if err == nil || !strings.Contains(err.Error(), tt.wantErr) {
+					t.Fatalf("err = %v, want one mentioning %q", err, tt.wantErr)
+				}
+				return
+			}
+			if err != nil {
+				t.Fatal(err)
+			}
+			if string(cfg.Auth.JWTSecret) != tt.secret || cfg.Auth.AccessTTL != tt.wantAccess || cfg.Auth.RefreshTTL != tt.wantRefresh {
+				t.Errorf("auth = %+v", cfg.Auth)
+			}
 		})
 	}
 }

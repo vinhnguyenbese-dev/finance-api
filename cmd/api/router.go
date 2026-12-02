@@ -15,7 +15,11 @@ import (
 
 // newRouter registers every route of the API in one place. push is nil when
 // Gmail push is off; then /gmail/push does not exist.
-func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, imp *handler.ImportHandler, stats *handler.StatsHandler, web *handler.WebHandler, push *handler.GmailPushHandler) *gin.Engine {
+//
+// Only /health, /swagger, the sign-in routes and /gmail/push (which checks
+// Google's own token) are open. The JSON API needs a bearer access token;
+// the web pages need the session cookies and send anyone else to /ui/login.
+func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, imp *handler.ImportHandler, stats *handler.StatsHandler, web *handler.WebHandler, push *handler.GmailPushHandler, auth *handler.AuthHandler) *gin.Engine {
 	// Release mode unless GIN_MODE says otherwise: no debug route dump on stdout.
 	if os.Getenv(gin.EnvGinMode) == "" {
 		gin.SetMode(gin.ReleaseMode)
@@ -23,28 +27,38 @@ func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, im
 	r := gin.New()
 	r.Use(requestLogger(), gin.Recovery(), handler.CrossOriginGuard())
 
+	// Signing in and out.
+	r.POST("/auth/login", auth.Login)
+	r.POST("/auth/refresh", auth.Refresh)
+	r.POST("/auth/logout", auth.Logout)
+	r.GET("/ui/login", auth.LoginPage)
+	r.POST("/ui/login", auth.LoginForm)
+	r.POST("/ui/logout", auth.LogoutForm)
+
 	// Web pages: the same services as the JSON API, rendered as HTML.
 	r.GET("/", func(c *gin.Context) { c.Redirect(http.StatusFound, "/ui") })
-	r.GET("/ui", web.Overview)
-	r.GET("/ui/transactions", web.Transactions)
-	r.GET("/ui/import", web.ImportPage)
-	r.POST("/ui/transactions", web.Create)
-	r.POST("/ui/transactions/save", web.SaveRows)
-	r.POST("/ui/transactions/:id/delete", web.DeleteRow)
-	r.POST("/ui/imports", web.Import)
+	ui := r.Group("/ui", auth.RequireWebAuth())
+	ui.GET("", web.Overview)
+	ui.GET("/transactions", web.Transactions)
+	ui.GET("/import", web.ImportPage)
+	ui.POST("/transactions", web.Create)
+	ui.POST("/transactions/save", web.SaveRows)
+	ui.POST("/transactions/:id/delete", web.DeleteRow)
+	ui.POST("/imports", web.Import)
 
 	r.GET("/health", health.Health)
 
-	r.GET("/categories", tx.Categories)
-	r.POST("/transactions", tx.Create)
-	r.GET("/transactions", tx.List)
-	r.PATCH("/transactions/:id/category", tx.UpdateCategory)
+	api := r.Group("", auth.RequireAuth())
+	api.GET("/categories", tx.Categories)
+	api.POST("/transactions", tx.Create)
+	api.GET("/transactions", tx.List)
+	api.PATCH("/transactions/:id/category", tx.UpdateCategory)
 
-	r.POST("/imports", imp.Import)
+	api.POST("/imports", imp.Import)
 
-	r.GET("/stats/monthly", stats.Monthly)
-	r.GET("/stats/categories", stats.ByCategory)
-	r.GET("/stats/income-split", stats.IncomeSplit)
+	api.GET("/stats/monthly", stats.Monthly)
+	api.GET("/stats/categories", stats.ByCategory)
+	api.GET("/stats/income-split", stats.IncomeSplit)
 
 	// Gmail change notifications from the Pub/Sub push subscription.
 	if push != nil {

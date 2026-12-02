@@ -34,6 +34,11 @@ const shutdownTimeout = 10 * time.Second
 // @version      1.0
 // @description  Personal expense API: record transactions, import bank statements (CSV/XLSX), auto-categorize them and report monthly stats. Amounts are VND integers; negative means expense.
 // @BasePath     /
+//
+// @securityDefinitions.apikey  BearerAuth
+// @in                          header
+// @name                        Authorization
+// @description                 Access token from POST /auth/login, sent as "Bearer <token>".
 func main() {
 	// JSON logs: one object per line, easy to search in Docker or a log service.
 	slog.SetDefault(slog.New(slog.NewJSONHandler(os.Stdout, nil)))
@@ -75,6 +80,9 @@ func run() error {
 	txService := service.NewTransactionService(queries, inTx(db), categorizer.NewDefaultChain(queries))
 	importService := service.NewImportService(txService)
 	statsService := service.NewStatsService(queries)
+	authService := service.NewAuthService(queries, service.AuthConfig{
+		Secret: cfg.Auth.JWTSecret, AccessTTL: cfg.Auth.AccessTTL, RefreshTTL: cfg.Auth.RefreshTTL,
+	})
 
 	var wg sync.WaitGroup
 	summaryJob := job.NewMonthlySummaryJob(service.NewSummaryService(summaryTx(db)), cfg.SummaryInterval)
@@ -90,6 +98,7 @@ func run() error {
 			handler.NewStatsHandler(statsService),
 			handler.NewWebHandler(txService, statsService, importService),
 			gmailPush, // nil when push is off: no /gmail/push route
+			handler.NewAuthHandler(authService),
 		),
 		ReadHeaderTimeout: 5 * time.Second,
 	}

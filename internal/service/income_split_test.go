@@ -13,13 +13,15 @@ func TestSplitIncome(t *testing.T) {
 	}
 	got := SplitIncome(10_000_000, spending)
 
+	// 50/30/20: needs at most 50%, wants at most 30%, at least 20% saved,
+	// and what is saved is the invest category (emergency fund, funds, gold).
 	want := []IncomeShare{
 		{Group: GroupNeed, Name: "Thiết yếu", Amount: 4_000_000, Percent: 40, Max: 50},
 		{Group: GroupWant, Name: "Mong muốn", Amount: 3_500_000, Percent: 35, Max: 30, OffTarget: true},
-		{Group: GroupInvest, Name: "Đầu tư", Amount: 1_000_000, Percent: 10},
+		{Group: GroupInvest, Name: "Tiết kiệm, đầu tư", Amount: 1_000_000, Percent: 10, Min: 20, OffTarget: true},
 		{Group: GroupDebt, Name: "Trả nợ", Amount: 500_000, Percent: 5},
 		{Group: "", Name: "Chưa phân loại", Amount: 200_000, Percent: 2},
-		{Group: GroupLeft, Name: "Còn lại", Amount: 800_000, Percent: 8},
+		{Group: GroupLeft, Name: "Chênh lệch", Amount: 800_000, Percent: 8},
 	}
 	if got.Income != 10_000_000 || len(got.Groups) != len(want) {
 		t.Fatalf("got %+v, want income 10000000 and %d groups", got, len(want))
@@ -29,27 +31,30 @@ func TestSplitIncome(t *testing.T) {
 			t.Errorf("group %d = %+v\nwant %+v", i, got.Groups[i], want[i])
 		}
 	}
-	// The "20" of 50/30/20: invest + debt + what is left.
-	saving := IncomeShare{Group: GroupSaving, Name: "Tích luỹ", Amount: 2_300_000, Percent: 23, Min: 20}
-	if got.Saving != saving {
-		t.Errorf("saving = %+v\nwant %+v", got.Saving, saving)
+}
+
+// Saving 20% or more meets the target.
+func TestSplitIncomeSavingOnTarget(t *testing.T) {
+	got := SplitIncome(10_000_000, []CategoryTotal{{Code: "invest", Group: GroupInvest, Amount: 2_000_000}})
+	if save := got.Groups[2]; save.Group != GroupInvest || save.Percent != 20 || save.OffTarget {
+		t.Errorf("saving = %+v, want 20%% and on target", save)
 	}
 }
 
-// Spending more than the income: what is left is negative, and so is saving.
+// Spending more than the income: what is left is negative.
 func TestSplitIncomeOverspent(t *testing.T) {
 	got := SplitIncome(1_000_000, []CategoryTotal{{Code: "food", Group: GroupNeed, Amount: 1_500_000}})
 	if len(got.Groups) != 5 {
-		t.Fatalf("groups = %+v, want need, want, invest, debt, left", got.Groups)
+		t.Fatalf("groups = %+v, want need, want, saving, debt, left", got.Groups)
 	}
 	if need := got.Groups[0]; need.Percent != 150 || !need.OffTarget {
 		t.Errorf("need = %+v, want 150%% and off target", need)
 	}
+	if save := got.Groups[2]; save.Percent != 0 || !save.OffTarget {
+		t.Errorf("saving = %+v, want 0%% and off target", save)
+	}
 	if left := got.Groups[4]; left.Amount != -500_000 || left.Percent != -50 {
 		t.Errorf("left = %+v, want -500000 at -50%%", left)
-	}
-	if got.Saving.Percent != -50 || !got.Saving.OffTarget {
-		t.Errorf("saving = %+v, want -50%% and off target", got.Saving)
 	}
 }
 

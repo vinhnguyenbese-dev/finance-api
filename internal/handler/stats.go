@@ -43,9 +43,9 @@ type categoryTotalResponse struct {
 }
 
 type incomeShareResponse struct {
-	Group     string  `json:"group" example:"need"` // need, want, invest, debt, "" (uncategorized), left, saving
+	Group     string  `json:"group" example:"need"` // need, want, invest (saving), debt, "" (uncategorized), left
 	Name      string  `json:"name" example:"Thiết yếu"`
-	Amount    int64   `json:"amount" example:"4000000"`   // VND; left and saving are negative when spending exceeds income
+	Amount    int64   `json:"amount" example:"4000000"`   // VND; left is negative when spending exceeds income
 	Percent   float64 `json:"percent" example:"40"`       // share of income
 	Max       float64 `json:"max,omitempty" example:"50"` // 50/30/20 limit: at most
 	Min       float64 `json:"min,omitempty"`              // 50/30/20 target: at least
@@ -55,8 +55,7 @@ type incomeShareResponse struct {
 type incomeSplitResponse struct {
 	Month  string                `json:"month" example:"2026-11"`
 	Income int64                 `json:"income" example:"10000000"`
-	Groups []incomeShareResponse `json:"groups"`           // need, want, invest, debt, uncategorized (when any), left; empty without income
-	Saving *incomeShareResponse  `json:"saving,omitempty"` // invest + debt + left; absent without income
+	Groups []incomeShareResponse `json:"groups"` // need, want, invest (saving, at least 20%), debt, uncategorized (when any), left; empty without income
 }
 
 // Monthly handles GET /stats/monthly?from=2026-01&to=2026-11 (both months included).
@@ -69,6 +68,7 @@ type incomeSplitResponse struct {
 // @Success   200   {array}   monthTotalResponse
 // @Failure   400   {object}  errorResponse
 // @Failure   500   {object}  errorResponse
+// @Security  BearerAuth
 // @Router    /stats/monthly [get]
 func (h *StatsHandler) Monthly(c *gin.Context) {
 	from, errFrom := time.Parse(monthLayout, c.Query("from"))
@@ -104,6 +104,7 @@ func (h *StatsHandler) Monthly(c *gin.Context) {
 // @Success   200    {array}   categoryTotalResponse
 // @Failure   400    {object}  errorResponse
 // @Failure   500    {object}  errorResponse
+// @Security  BearerAuth
 // @Router    /stats/categories [get]
 func (h *StatsHandler) ByCategory(c *gin.Context) {
 	month, err := time.Parse(monthLayout, c.Query("month"))
@@ -140,6 +141,7 @@ func (h *StatsHandler) ByCategory(c *gin.Context) {
 // @Success      200    {object}  incomeSplitResponse
 // @Failure      400    {object}  errorResponse
 // @Failure      500    {object}  errorResponse
+// @Security  BearerAuth
 // @Router       /stats/income-split [get]
 func (h *StatsHandler) IncomeSplit(c *gin.Context) {
 	month, err := time.Parse(monthLayout, c.Query("month"))
@@ -156,10 +158,6 @@ func (h *StatsHandler) IncomeSplit(c *gin.Context) {
 	out := incomeSplitResponse{Month: month.Format(monthLayout), Income: split.Income, Groups: []incomeShareResponse{}}
 	for _, g := range split.Groups {
 		out.Groups = append(out.Groups, incomeShare(g))
-	}
-	if split.Groups != nil {
-		saving := incomeShare(split.Saving)
-		out.Saving = &saving
 	}
 	c.JSON(http.StatusOK, out)
 }

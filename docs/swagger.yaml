@@ -70,11 +70,11 @@ definitions:
   handler.incomeShareResponse:
     properties:
       amount:
-        description: VND; left and saving are negative when spending exceeds income
+        description: VND; left is negative when spending exceeds income
         example: 4000000
         type: integer
       group:
-        description: need, want, invest, debt, "" (uncategorized), left, saving
+        description: need, want, invest (saving), debt, "" (uncategorized), left
         example: need
         type: string
       max:
@@ -97,8 +97,8 @@ definitions:
   handler.incomeSplitResponse:
     properties:
       groups:
-        description: need, want, invest, debt, uncategorized (when any), left; empty
-          without income
+        description: need, want, invest (saving, at least 20%), debt, uncategorized
+          (when any), left; empty without income
         items:
           $ref: '#/definitions/handler.incomeShareResponse'
         type: array
@@ -108,10 +108,18 @@ definitions:
       month:
         example: 2026-11
         type: string
-      saving:
-        allOf:
-        - $ref: '#/definitions/handler.incomeShareResponse'
-        description: invest + debt + left; absent without income
+    type: object
+  handler.loginRequest:
+    properties:
+      password:
+        example: correct horse battery
+        type: string
+      username:
+        example: vinh
+        type: string
+    required:
+    - password
+    - username
     type: object
   handler.monthTotalResponse:
     properties:
@@ -126,12 +134,37 @@ definitions:
         description: income - expense
         type: integer
     type: object
+  handler.refreshRequest:
+    properties:
+      refresh_token:
+        type: string
+    required:
+    - refresh_token
+    type: object
   handler.rowErrorOutput:
     properties:
       error:
         type: string
       line:
         type: integer
+    type: object
+  handler.tokenResponse:
+    properties:
+      access_token:
+        type: string
+      expires_in:
+        description: seconds
+        example: 900
+        type: integer
+      refresh_expires_in:
+        description: seconds
+        example: 2592000
+        type: integer
+      refresh_token:
+        type: string
+      token_type:
+        example: Bearer
+        type: string
     type: object
   handler.transactionResponse:
     properties:
@@ -177,6 +210,93 @@ info:
   title: finance-api
   version: "1.0"
 paths:
+  /auth/login:
+    post:
+      consumes:
+      - application/json
+      description: 'Returns a JWT access token (send it as "Authorization: Bearer
+        <token>") and a refresh token. The access token lasts 15 minutes by default;
+        trade the refresh token for a new pair at /auth/refresh.'
+      parameters:
+      - description: Username and password
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.loginRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.tokenResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: Sign in
+      tags:
+      - auth
+  /auth/logout:
+    post:
+      consumes:
+      - application/json
+      description: Revokes the refresh token. The access token still works until it
+        expires.
+      parameters:
+      - description: Refresh token
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.refreshRequest'
+      responses:
+        "204":
+          description: No Content
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: Sign out
+      tags:
+      - auth
+  /auth/refresh:
+    post:
+      consumes:
+      - application/json
+      description: Trades a refresh token for a new access token and a new refresh
+        token. The old refresh token stops working; using it again signs out every
+        session.
+      parameters:
+      - description: Refresh token
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.refreshRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.tokenResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "401":
+          description: Unauthorized
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      summary: Get new tokens
+      tags:
+      - auth
   /categories:
     get:
       produces:
@@ -192,6 +312,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.errorResponse'
+      security:
+      - BearerAuth: []
       summary: List categories
       tags:
       - categories
@@ -242,6 +364,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.errorResponse'
+      security:
+      - BearerAuth: []
       summary: Import a bank statement
       tags:
       - imports
@@ -271,6 +395,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.errorResponse'
+      security:
+      - BearerAuth: []
       summary: Expense per category in a month
       tags:
       - stats
@@ -303,6 +429,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.errorResponse'
+      security:
+      - BearerAuth: []
       summary: Spending as shares of income (50/30/20)
       tags:
       - stats
@@ -338,6 +466,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.errorResponse'
+      security:
+      - BearerAuth: []
       summary: Income, expense and net per month
       tags:
       - stats
@@ -367,6 +497,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.errorResponse'
+      security:
+      - BearerAuth: []
       summary: List transactions of a month
       tags:
       - transactions
@@ -397,6 +529,8 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.errorResponse'
+      security:
+      - BearerAuth: []
       summary: Create a transaction
       tags:
       - transactions
@@ -438,7 +572,15 @@ paths:
           description: Internal Server Error
           schema:
             $ref: '#/definitions/handler.errorResponse'
+      security:
+      - BearerAuth: []
       summary: Correct the category of a transaction
       tags:
       - transactions
+securityDefinitions:
+  BearerAuth:
+    description: Access token from POST /auth/login, sent as "Bearer <token>".
+    in: header
+    name: Authorization
+    type: apiKey
 swagger: "2.0"
