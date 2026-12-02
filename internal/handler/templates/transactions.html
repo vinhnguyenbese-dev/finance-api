@@ -39,6 +39,13 @@
       <td class="tx__main">
         <span class="tx__desc" title="{{.Description}}">{{.Description}}</span>
         {{with .Counterparty}}<span class="tx__cp">{{.}}</span>{{end}}
+        {{if .Parts}}
+        <ul class="tx__parts" aria-label="Các phần đã tách">
+          {{range .Parts}}<li><span>{{or .Name "Chưa phân loại"}}</span> <span class="num">{{if gt .Amount 0}}+{{end}}{{vnd .Amount}}</span></li>{{end}}
+          {{/* The rest stays in the category picked beside the row. */}}
+          <li class="muted"><span>Còn lại</span> <span class="num">{{if gt $row.Rest 0}}+{{end}}{{vnd $row.Rest}}</span></li>
+        </ul>
+        {{end}}
       </td>
       <td class="r num">{{if gt .Amount 0}}+{{end}}{{vnd .Amount}}</td>
       <td class="tx__pick">
@@ -60,7 +67,38 @@
           <button class="btn btn--secondary btn--sm" type="submit" form="bulk" name="only" value="{{.ID}}">Lưu</button>
           {{/* Xoá only opens the popup (HTML popover, no JS); the popup's own
                form deletes, so one click never removes a row. */}}
+          <button class="btn btn--secondary btn--sm" type="button" popovertarget="split-{{.ID}}">Tách</button>
           <button class="btn btn--secondary btn--sm tx__del" type="button" popovertarget="del-{{.ID}}">Xoá</button>
+        </div>
+        {{/* The split popup: the parts already split off, then blank rows.
+             What is not split off stays in the row's own category. */}}
+        <div id="split-{{.ID}}" class="confirm split" popover role="dialog" aria-labelledby="split-{{.ID}}-title">
+          <p id="split-{{.ID}}-title" class="confirm__title">Tách giao dịch</p>
+          <p class="confirm__what"><span class="muted">{{day .OccurredAt}}</span> {{.Description}}</p>
+          <p class="confirm__amt num">{{if gt .Amount 0}}+{{end}}{{vnd .Amount}}</p>
+          <p class="muted">Nhập các phần chuyển sang danh mục khác. Phần còn lại giữ danh mục {{or .CategoryName "của giao dịch"}}{{if .Parts}}, hiện là <span class="num">{{vnd .Rest}}</span>{{end}}.</p>
+          <form method="post" action="/ui/transactions/{{.ID}}/split">
+            <input type="hidden" name="month" value="{{$.MonthValue}}">
+            {{with $.Filter}}<input type="hidden" name="filter" value="{{.}}">{{end}}
+            <div class="split__rows">
+              {{range $i, $p := .FormParts}}
+              <div class="split__row">
+                <label class="sr-only" for="part-cat-{{$row.ID}}-{{$i}}">Danh mục của phần tách</label>
+                <select id="part-cat-{{$row.ID}}-{{$i}}" name="part-category">
+                  <option value=""{{if not $p.Code}} selected{{end}}>Chọn danh mục</option>
+                  {{range $.Categories}}<option value="{{.Code}}"{{if eq .Code $p.Code}} selected{{end}}>{{.Name}}</option>{{end}}
+                </select>
+                <label class="sr-only" for="part-amt-{{$row.ID}}-{{$i}}">Số tiền của phần tách</label>
+                <input id="part-amt-{{$row.ID}}-{{$i}}" name="part-amount" inputmode="numeric" autocomplete="off" placeholder="Số tiền" value="{{$p.Input}}">
+              </div>
+              {{end}}
+            </div>
+            <div class="confirm__actions">
+              {{if .Parts}}<button class="btn btn--secondary btn--sm split__clear" type="submit" name="clear" value="1">Bỏ tách</button>{{end}}
+              <button class="btn btn--secondary btn--sm" type="button" popovertarget="split-{{.ID}}" popovertargetaction="hide">Huỷ</button>
+              <button class="btn btn--primary btn--sm" type="submit">Lưu</button>
+            </div>
+          </form>
         </div>
         <div id="del-{{.ID}}" class="confirm" popover role="dialog" aria-labelledby="del-{{.ID}}-title">
           <p id="del-{{.ID}}-title" class="confirm__title">Xoá giao dịch này?</p>
