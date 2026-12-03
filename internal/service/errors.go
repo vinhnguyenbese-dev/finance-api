@@ -14,4 +14,5 @@ var (
 	ErrDuplicate          = errors.New("transaction already imported")
 	ErrInvalidInput       = errors.New("invalid input")
 	ErrInvalidNote        = errors.New("note must be at most 255 characters")
+	ErrInvalidSplit       = errors.New("split parts must be positive, at most 5, and add up to less than the amount")
 )

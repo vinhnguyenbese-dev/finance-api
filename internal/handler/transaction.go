@@ -24,6 +24,7 @@ type TransactionService interface {
 	UpdateCategory(ctx context.Context, id int64, code, note string) (service.Transaction, error)
 	Categories(ctx context.Context) ([]service.Category, error)
 	Delete(ctx context.Context, id int64) error
+	Split(ctx context.Context, id int64, parts []service.SplitInput) (service.Transaction, error)
 }
 
 // TransactionHandler serves /transactions and /categories.
@@ -61,6 +62,24 @@ type transactionResponse struct {
 	ExternalRef   *string `json:"external_ref"`
 	UserCorrected bool    `json:"user_corrected"`
 	Note          *string `json:"note"` // what the money was for, written by the user
+	// Parts split off into other categories; [] when not split. The
+	// transaction's own category holds what is left: amount minus the parts.
+	Splits []splitResponse `json:"splits"`
+}
+
+type splitResponse struct {
+	CategoryID *int64 `json:"category_id"`
+	Amount     int64  `json:"amount" example:"-1000000"` // VND, same sign as the transaction
+}
+
+type splitRequest struct {
+	// Parts to split off; they replace the current ones, and [] removes the split.
+	Splits []splitPart `json:"splits"`
+}
+
+type splitPart struct {
+	Category string `json:"category" example:"debt"`  // category code
+	Amount   int64  `json:"amount" example:"1000000"` // VND, positive; takes the sign of the transaction
 }
 
 type categoryResponse struct {
@@ -175,6 +194,45 @@ func (h *TransactionHandler) UpdateCategory(c *gin.Context) {
 	c.JSON(http.StatusOK, toTransactionResponse(tx))
 }
 
+// Split handles PUT /transactions/:id/splits.
+//
+// @Summary      Split a transaction into parts
+// @Description  Replaces the parts split off a transaction into other categories, for example 3,000,000 sent to mum as 2,000,000 monthly support plus 1,000,000 debt repayment. Amounts are positive and take the sign of the transaction. The transaction keeps its own category for what is left, which must stay above zero: at most 5 parts, together below the amount. An empty list removes the split. Splitting learns no rule.
+// @Tags         transactions
+// @Accept       json
+// @Produce      json
+// @Param        id    path      int           true  "Transaction ID"
+// @Param        body  body      splitRequest  true  "Parts to split off"
+// @Success      200   {object}  transactionResponse
+// @Failure      400   {object}  errorResponse
+// @Failure      404   {object}  errorResponse
+// @Failure      500   {object}  errorResponse
+// @Security     BearerAuth
+// @Router       /transactions/{id}/splits [put]
+func (h *TransactionHandler) Split(c *gin.Context) {
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		badRequest(c, "id must be a positive integer")
+		return
+	}
+	var req splitRequest
+	if err := c.ShouldBindJSON(&req); err != nil {
+		badRequest(c, `invalid JSON body: {"splits": [{"category": "debt", "amount": 1000000}]} is required`)
+		return
+	}
+
+	parts := make([]service.SplitInput, 0, len(req.Splits))
+	for _, p := range req.Splits {
+		parts = append(parts, service.SplitInput{CategoryCode: p.Category, Amount: p.Amount})
+	}
+	tx, err := h.svc.Split(c.Request.Context(), id, parts)
+	if err != nil {
+		writeError(c, err)
+		return
+	}
+	c.JSON(http.StatusOK, toTransactionResponse(tx))
+}
+
 // Categories handles GET /categories.
 //
 // @Summary   List categories
@@ -209,5 +267,15 @@ func toTransactionResponse(tx service.Transaction) transactionResponse {
 		ExternalRef:   tx.ExternalRef,
 		UserCorrected: tx.UserCorrected,
 		Note:          tx.Note,
+		Splits:        toSplitResponses(tx.Splits),
 	}
+}
+
+// toSplitResponses always gives a list, so JSON has [] instead of null.
+func toSplitResponses(splits []service.Split) []splitResponse {
+	out := make([]splitResponse, 0, len(splits))
+	for _, s := range splits {
+		out = append(out, splitResponse{CategoryID: s.CategoryID, Amount: s.Amount})
+	}
+	return out
 }

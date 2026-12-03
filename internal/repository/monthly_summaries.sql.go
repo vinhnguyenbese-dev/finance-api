@@ -28,8 +28,8 @@ SELECT
     category_id,
     CAST(COALESCE(SUM(CASE WHEN amount > 0 THEN amount END), 0) AS SIGNED),
     CAST(COALESCE(SUM(CASE WHEN amount < 0 THEN -amount END), 0) AS SIGNED),
-    COUNT(*)
-FROM transactions
+    COUNT(DISTINCT transaction_id)
+FROM transaction_lines
 WHERE occurred_at >= ?
   AND occurred_at <  ?
 GROUP BY category_id
@@ -40,7 +40,9 @@ type InsertMonthlySummariesParams struct {
 	NextMonth time.Time
 }
 
-// Tính lại một tháng từ transactions: mỗi danh mục (kể cả chưa phân loại) một dòng.
+// Tính lại một tháng từ transaction_lines: mỗi danh mục (kể cả chưa phân loại) một dòng.
+// Giao dịch đã tách được tính theo từng phần; tx_count đếm số giao dịch có tiền
+// trong danh mục đó, nên một giao dịch có hai phần cùng danh mục chỉ đếm một lần.
 // Chạy sau DeleteMonthlySummaries trong cùng DB transaction.
 func (q *Queries) InsertMonthlySummaries(ctx context.Context, arg InsertMonthlySummariesParams) error {
 	_, err := q.db.ExecContext(ctx, insertMonthlySummaries, arg.Month, arg.Month, arg.NextMonth)
