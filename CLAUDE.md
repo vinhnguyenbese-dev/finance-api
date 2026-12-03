@@ -2,14 +2,13 @@
 
 This file provides guidance to Claude Code (claude.ai/code) when working with code in this repository.
 
-> Bản gốc mô tả đầy đủ (người dùng, JD, lộ trình) nằm ở `OneDrive\Máy tính\CLAUDE-golangProd.md`. File này là phiên bản dùng trong repo.
 > Module path: `github.com/vinhnguyenbese-dev/finance-api` (Go 1.27, Gin v1.12).
 > Trạng thái: repo mới tạo ngày 9/11/2026 (Tuần 1). Chưa có code. Các lệnh bên dưới là lệnh **dự kiến** theo stack đã chốt, cần cập nhật khi tooling thực sự được thêm vào.
 
 ## Bối cảnh
 - `finance-api`: API quản lý chi tiêu cá nhân, tự phân loại khoản chi, thống kê theo tháng/danh mục, đưa ra đề xuất.
 - Đây là portfolio để ứng tuyển **Backend Go**. **Hạn chót: 7/12/2026.** Mọi đề xuất phải trả lời được câu hỏi: việc này có giúp kịp hạn không?
-- Người dùng có hơn 1 năm C#, **đang học Go**, hay trì hoãn.
+- Người dùng có hơn 1 năm C#.
 
 ## Cách làm việc với người dùng (bắt buộc)
 - Trả lời bằng tiếng Việt, ngắn gọn, thẳng. Thuật ngữ kỹ thuật giữ nguyên tiếng Anh.
