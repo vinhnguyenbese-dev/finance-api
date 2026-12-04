@@ -2,6 +2,8 @@
 .env
 .env.*
 !.env.example
+# Gmail OAuth client and token: mounted read-only at run time, never built in.
+secrets/
 .git
 .github
 .archify
