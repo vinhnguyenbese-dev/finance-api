@@ -91,3 +91,34 @@ func TestRouterNeedsLogin(t *testing.T) {
 		t.Errorf("POST /auth/login: status = %d, want 401 from the service, not the middleware", w.Code)
 	}
 }
+
+// No page may be shown inside another site's frame (clickjacking): every
+// response says so, the login page, redirects and rejected requests too.
+func TestRouterForbidsFraming(t *testing.T) {
+	r := newTestRouter(nil)
+	crossSite := httptest.NewRequest(http.MethodPost, "/ui/login", nil)
+	crossSite.Header.Set("Sec-Fetch-Site", "cross-site")
+	for _, tt := range []struct {
+		name string
+		req  *http.Request
+		code int
+	}{
+		{"login page", httptest.NewRequest(http.MethodGet, "/ui/login", nil), http.StatusOK},
+		{"redirect to login", httptest.NewRequest(http.MethodGet, "/ui", nil), http.StatusSeeOther},
+		{"cross-site post", crossSite, http.StatusForbidden},
+	} {
+		t.Run(tt.name, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			r.ServeHTTP(w, tt.req)
+			if w.Code != tt.code {
+				t.Fatalf("status = %d, want %d", w.Code, tt.code)
+			}
+			if got := w.Header().Get("Content-Security-Policy"); got != "frame-ancestors 'none'" {
+				t.Errorf("Content-Security-Policy = %q, want frame-ancestors 'none'", got)
+			}
+			if got := w.Header().Get("X-Frame-Options"); got != "DENY" {
+				t.Errorf("X-Frame-Options = %q, want DENY", got)
+			}
+		})
+	}
+}

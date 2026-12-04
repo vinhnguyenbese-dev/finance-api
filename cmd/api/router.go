@@ -25,7 +25,7 @@ func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, im
 		gin.SetMode(gin.ReleaseMode)
 	}
 	r := gin.New()
-	r.Use(requestLogger(), gin.Recovery(), handler.CrossOriginGuard())
+	r.Use(requestLogger(), gin.Recovery(), handler.FrameGuard(), handler.CrossOriginGuard())
 
 	// Signing in and out.
 	r.POST("/auth/login", auth.Login)
