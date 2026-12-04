@@ -74,7 +74,7 @@ definitions:
         example: 4000000
         type: integer
       group:
-        description: need, want, invest (saving), debt, "" (uncategorized), left
+        description: need, want, save (invest + debt), "" (uncategorized), left
         example: need
         type: string
       max:
@@ -97,7 +97,7 @@ definitions:
   handler.incomeSplitResponse:
     properties:
       groups:
-        description: need, want, invest (saving, at least 20%), debt, uncategorized
+        description: need, want, save (invest + debt, at least 20%), uncategorized
           (when any), left; empty without income
         items:
           $ref: '#/definitions/handler.incomeShareResponse'

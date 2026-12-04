@@ -677,7 +677,7 @@ const docTemplate = `{
                     "example": 4000000
                 },
                 "group": {
-                    "description": "need, want, invest (saving), debt, \"\" (uncategorized), left",
+                    "description": "need, want, save (invest + debt), \"\" (uncategorized), left",
                     "type": "string",
                     "example": "need"
                 },
@@ -708,7 +708,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "groups": {
-                    "description": "need, want, invest (saving, at least 20%), debt, uncategorized (when any), left; empty without income",
+                    "description": "need, want, save (invest + debt, at least 20%), uncategorized (when any), left; empty without income",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.incomeShareResponse"

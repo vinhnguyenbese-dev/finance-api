@@ -5,16 +5,18 @@ import (
 	"time"
 )
 
-// Budget groups of the 50/30/20 rule, as stored in categories.budget_group:
-// at most 50% of income on needs, at most 30% on wants, at least 20% saved.
-// What is saved is the invest category: the emergency fund, index funds,
-// gold. Debt repayments and what is left over are shown, with no target.
+// Budget groups of the 50/30/20 rule. The first four are what
+// categories.budget_group stores; the report merges invest and debt into
+// GroupSave: at most 50% of income on needs, at most 30% on wants, and at
+// least 20% saved (the emergency fund, index funds, gold) or used to pay
+// debt. What is left over is shown with no target.
 const (
 	GroupNeed   = "need"
 	GroupWant   = "want"
-	GroupInvest = "invest" // saving and investing: the "20"
+	GroupInvest = "invest"
 	GroupDebt   = "debt"
 
+	GroupSave = "save" // invest + debt: the "20"
 	GroupLeft = "left" // income not spent
 )
 
@@ -39,7 +41,7 @@ type IncomeShare struct {
 // IncomeSplit is a month's spending by budget group as shares of its income.
 type IncomeSplit struct {
 	Income int64
-	Groups []IncomeShare // need, want, invest, debt, uncategorized (only when > 0), left; nil without income
+	Groups []IncomeShare // need, want, save, uncategorized (only when > 0), left; nil without income
 }
 
 // IncomeSplit returns the spending of the month that contains month per
@@ -96,10 +98,10 @@ func SplitIncome(income int64, spending []CategoryTotal) IncomeSplit {
 	need.Max, need.OffTarget = maxNeedPercent, need.Percent > maxNeedPercent
 	want := share(GroupWant, "Mong muốn", sums[GroupWant])
 	want.Max, want.OffTarget = maxWantPercent, want.Percent > maxWantPercent
-	save := share(GroupInvest, "Tiết kiệm, đầu tư", sums[GroupInvest])
+	save := share(GroupSave, "Tiết kiệm, đầu tư, trả nợ", sums[GroupInvest]+sums[GroupDebt])
 	save.Min, save.OffTarget = minSavingPercent, save.Percent < minSavingPercent
 
-	split.Groups = []IncomeShare{need, want, save, share(GroupDebt, "Trả nợ", sums[GroupDebt])}
+	split.Groups = []IncomeShare{need, want, save}
 	if sums[""] > 0 {
 		split.Groups = append(split.Groups, share("", "Chưa phân loại", sums[""]))
 	}
