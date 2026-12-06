@@ -74,7 +74,7 @@ definitions:
         example: 4000000
         type: integer
       group:
-        description: need, want, invest (saving), debt, "" (uncategorized), left
+        description: need, want, save (invest + debt), "" (uncategorized), left
         example: need
         type: string
       max:
@@ -97,7 +97,7 @@ definitions:
   handler.incomeSplitResponse:
     properties:
       groups:
-        description: need, want, invest (saving, at least 20%), debt, uncategorized
+        description: need, want, save (invest + debt, at least 20%), uncategorized
           (when any), left; empty without income
         items:
           $ref: '#/definitions/handler.incomeShareResponse'
@@ -148,6 +148,35 @@ definitions:
       line:
         type: integer
     type: object
+  handler.splitPart:
+    properties:
+      amount:
+        description: VND, positive; takes the sign of the transaction
+        example: 1000000
+        type: integer
+      category:
+        description: category code
+        example: debt
+        type: string
+    type: object
+  handler.splitRequest:
+    properties:
+      splits:
+        description: Parts to split off; they replace the current ones, and [] removes
+          the split.
+        items:
+          $ref: '#/definitions/handler.splitPart'
+        type: array
+    type: object
+  handler.splitResponse:
+    properties:
+      amount:
+        description: VND, same sign as the transaction
+        example: -1000000
+        type: integer
+      category_id:
+        type: integer
+    type: object
   handler.tokenResponse:
     properties:
       access_token:
@@ -187,6 +216,13 @@ definitions:
         type: string
       source:
         type: string
+      splits:
+        description: |-
+          Parts split off into other categories; [] when not split. The
+          transaction's own category holds what is left: amount minus the parts.
+        items:
+          $ref: '#/definitions/handler.splitResponse'
+        type: array
       user_corrected:
         type: boolean
     type: object
@@ -575,6 +611,52 @@ paths:
       security:
       - BearerAuth: []
       summary: Correct the category of a transaction
+      tags:
+      - transactions
+  /transactions/{id}/splits:
+    put:
+      consumes:
+      - application/json
+      description: 'Replaces the parts split off a transaction into other categories,
+        for example 3,000,000 sent to mum as 2,000,000 monthly support plus 1,000,000
+        debt repayment. Amounts are positive and take the sign of the transaction.
+        The transaction keeps its own category for what is left, which must stay above
+        zero: at most 5 parts, together below the amount. An empty list removes the
+        split. Splitting learns no rule.'
+      parameters:
+      - description: Transaction ID
+        in: path
+        name: id
+        required: true
+        type: integer
+      - description: Parts to split off
+        in: body
+        name: body
+        required: true
+        schema:
+          $ref: '#/definitions/handler.splitRequest'
+      produces:
+      - application/json
+      responses:
+        "200":
+          description: OK
+          schema:
+            $ref: '#/definitions/handler.transactionResponse'
+        "400":
+          description: Bad Request
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "404":
+          description: Not Found
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+        "500":
+          description: Internal Server Error
+          schema:
+            $ref: '#/definitions/handler.errorResponse'
+      security:
+      - BearerAuth: []
+      summary: Split a transaction into parts
       tags:
       - transactions
 securityDefinitions:

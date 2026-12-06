@@ -66,6 +66,11 @@ curl -H "$AUTH" "localhost:8080/transactions?month=2026-11"
 curl -H "$AUTH" -X PATCH localhost:8080/transactions/1/category -H "Content-Type: application/json" \
   -d '{"category":"food"}'
 
+# Split one transfer: 1,000,000 of it was a debt repayment, the rest keeps its
+# category. Amounts are positive; [] removes the split.
+curl -H "$AUTH" -X PUT localhost:8080/transactions/1/splits -H "Content-Type: application/json" \
+  -d '{"splits":[{"category":"debt","amount":1000000}]}'
+
 # Import a statement (.csv or .xlsx). Bad lines are reported, good ones imported,
 # re-importing the same file skips rows already there.
 curl -H "$AUTH" -F "file=@db/seed/sample-statement.csv" localhost:8080/imports
@@ -87,10 +92,11 @@ curl -H "$AUTH" "localhost:8080/stats/income-split?month=2026-11"
 | POST | `/transactions` | add one (validated, auto-categorized) |
 | GET | `/transactions?month=YYYY-MM` | transactions of a month |
 | PATCH | `/transactions/:id/category` | correct the category and learn a rule; `note` says what the money was for |
+| PUT | `/transactions/:id/splits` | split a transaction into parts in other categories; the rest keeps its own category |
 | POST | `/imports` | upload a statement, multipart field `file` |
 | GET | `/stats/monthly?from=YYYY-MM&to=YYYY-MM` | income / expense / net per month |
 | GET | `/stats/categories?month=YYYY-MM` | expense per category with share |
-| GET | `/stats/income-split?month=YYYY-MM` | spending as shares of income by 50/30/20 group (needs, wants, investment, debt, left) |
+| GET | `/stats/income-split?month=YYYY-MM` | spending as shares of income by 50/30/20 group: needs, wants, saving (investment and debt repayments), and what is left |
 
 Errors are JSON `{"error": "..."}`: 400 for bad input, 401 missing or bad token, 404 unknown id,
 409 duplicate, 500 with a generic message (details only in the server log).
@@ -192,7 +198,7 @@ flowchart LR
   uncategorized for the user to pick. Rules come *before* keywords: once the user moves "GRAB FOOD" to food, the
   generic `GRAB → move` keyword must not win again.
 - **Tags in the transfer note.** A short tag written in the note when sending
-  money (`fd com trua`) picks the category on import: `fd` food, `mv` move,
+  money (`fd com trua`) picks the category on import: `fd` food, `fdo` eating out, `mv` move,
   `bl` bill, `spp` shop, `hl` health, `et` entertainment, `tf` transfer, `oth`
   other, `dpt` debt, `invt` invest, and `nb` internal transfer. Tags run
   before learned rules because they are chosen per transaction: the same
@@ -206,6 +212,14 @@ flowchart LR
   unknown, not true, and `WHERE` would drop the row.
 - **Learning is atomic.** Correcting a category updates the transaction and
   upserts the rule in one DB transaction.
+- **One transfer, several purposes.** 3,000,000 sent to mum can be 2,000,000
+  monthly support (a need) and 1,000,000 debt repayment (the 20%). The parts
+  live in `transaction_splits`; the transaction keeps its amount, bank
+  reference and category, which holds what is left. Reports read the view
+  `transaction_lines` (one line for the rest, one per part), so each part
+  counts in its own category and re-importing the statement still finds the
+  original row. Splitting learns no rule: the same person can be paid for
+  several things at once.
 - **Imports never fail on one bad line.** The importer finds the header row
   (statements start with account lines), handles signed amounts or
   debit/credit columns, strips Excel's UTF-8 BOM, and reports errors per line.

@@ -7,12 +7,14 @@
 -- tiền chuyển giữa các tài khoản của chính mình, không phải thu cũng không phải chi.
 -- Điều kiện luôn kèm "c.id IS NULL OR": với giao dịch chưa phân loại, c.code là
 -- NULL, "NULL <> 'internal'" ra NULL chứ không ra TRUE, và WHERE sẽ bỏ mất dòng đó.
+-- Cả 3 câu đọc view transaction_lines (migration 000012) thay cho transactions:
+-- giao dịch đã tách được tính theo từng phần, mỗi phần vào danh mục của nó.
 SELECT
     CAST(YEAR(t.occurred_at) AS SIGNED)                                         AS year,
     CAST(MONTH(t.occurred_at) AS SIGNED)                                        AS month,
     CAST(COALESCE(SUM(CASE WHEN t.amount > 0 THEN t.amount END), 0) AS SIGNED)  AS income,
     CAST(COALESCE(SUM(CASE WHEN t.amount < 0 THEN -t.amount END), 0) AS SIGNED) AS expense
-FROM transactions t
+FROM transaction_lines t
 LEFT JOIN categories c ON c.id = t.category_id
 WHERE t.occurred_at >= sqlc.arg(from_date)
   AND t.occurred_at <  sqlc.arg(to_date)
@@ -31,7 +33,7 @@ SELECT
     c.name,
     c.budget_group,
     CAST(SUM(-t.amount) AS SIGNED) AS expense
-FROM transactions t
+FROM transaction_lines t
 LEFT JOIN categories c ON c.id = t.category_id
 WHERE t.amount < 0
   AND t.occurred_at >= sqlc.arg(from_date)
@@ -48,7 +50,7 @@ SELECT
     c.code,
     c.name,
     CAST(SUM(t.amount) AS SIGNED) AS income
-FROM transactions t
+FROM transaction_lines t
 LEFT JOIN categories c ON c.id = t.category_id
 WHERE t.amount > 0
   AND t.occurred_at >= sqlc.arg(from_date)

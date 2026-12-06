@@ -5,21 +5,25 @@
 
 SET NAMES utf8mb4;
 
--- Danh mục: code là mã cố định cho code Go, name để hiển thị.
-INSERT INTO categories (code, name) VALUES
-    ('food',          'Ăn uống'),
-    ('move',          'Di chuyển'),
-    ('bill',          'Hoá đơn'),
-    ('shop',          'Mua sắm'),
-    ('health',        'Sức khoẻ'),
-    ('entertainment', 'Giải trí'),
-    ('salary',        'Lương'),
-    ('transfer',      'Chuyển tiền'),
-    ('other',         'Khác'),
-    ('debt',          'Nợ'),
-    ('invest',        'Đầu tư'),
-    ('internal',      'Chuyển nội bộ') AS new
-ON DUPLICATE KEY UPDATE name = new.name;
+-- Danh mục: code là mã cố định cho code Go, name để hiển thị, budget_group là
+-- nhóm 50/30/20 (need thiết yếu, want mong muốn, invest tiết kiệm, debt trả nợ;
+-- NULL cho khoản thu và chuyển nội bộ). Seed chạy sau migration, nên nhóm phải
+-- ghi ở đây: các UPDATE của migration không gặp dòng nào trên DB mới.
+INSERT INTO categories (code, name, budget_group) VALUES
+    ('food',          'Ăn uống',       'need'),
+    ('eat_out',       'Ăn ngoài',      'want'),
+    ('move',          'Di chuyển',     'need'),
+    ('bill',          'Hoá đơn',       'need'),
+    ('shop',          'Mua sắm',       'want'),
+    ('health',        'Sức khoẻ',      'need'),
+    ('entertainment', 'Giải trí',      'want'),
+    ('salary',        'Lương',         NULL),
+    ('transfer',      'Chuyển tiền',   'need'),
+    ('other',         'Khác',          'want'),
+    ('debt',          'Nợ',            'debt'),
+    ('invest',        'Đầu tư',        'invest'),
+    ('internal',      'Chuyển nội bộ', NULL) AS new
+ON DUPLICATE KEY UPDATE name = new.name, budget_group = new.budget_group;
 
 -- Giao dịch giả. Âm = chi, dương = thu. external_ref giả để chạy lại không bị trùng.
 -- Một số dòng để category_id = NULL (chưa phân loại) để test luồng phân loại sau này.

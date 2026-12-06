@@ -15,7 +15,8 @@ import (
 
 // fakeTxService returns canned answers so handler tests need no database.
 type fakeTxService struct {
-	err error
+	err   error
+	parts *[]service.SplitInput // when set, Split stores the parts it got here
 }
 
 func (f fakeTxService) Create(_ context.Context, in service.CreateTransactionInput) (service.Transaction, error) {
@@ -45,6 +46,21 @@ func (f fakeTxService) Delete(context.Context, int64) error {
 	return f.err
 }
 
+func (f fakeTxService) Split(_ context.Context, id int64, parts []service.SplitInput) (service.Transaction, error) {
+	if f.err != nil {
+		return service.Transaction{}, f.err
+	}
+	if f.parts != nil {
+		*f.parts = parts
+	}
+	debt := int64(11)
+	tx := service.Transaction{ID: id, Amount: -3_000_000}
+	for _, p := range parts {
+		tx.Splits = append(tx.Splits, service.Split{CategoryID: &debt, Amount: -p.Amount})
+	}
+	return tx, nil
+}
+
 func newTestRouter(svc TransactionService) *gin.Engine {
 	gin.SetMode(gin.TestMode)
 	r := gin.New()
@@ -52,6 +68,7 @@ func newTestRouter(svc TransactionService) *gin.Engine {
 	r.POST("/transactions", h.Create)
 	r.GET("/transactions", h.List)
 	r.PATCH("/transactions/:id/category", h.UpdateCategory)
+	r.PUT("/transactions/:id/splits", h.Split)
 	return r
 }
 
@@ -89,6 +106,19 @@ func TestTransactionHandler(t *testing.T) {
 			body: `{"category":"move"}`, wantStatus: http.StatusNotFound},
 		{name: "patch bad id", method: http.MethodPatch, path: "/transactions/abc/category",
 			body: `{"category":"move"}`, wantStatus: http.StatusBadRequest},
+		{name: "split ok", method: http.MethodPut, path: "/transactions/7/splits",
+			body:       `{"splits":[{"category":"debt","amount":1000000}]}`,
+			wantStatus: http.StatusOK, wantBody: `"splits":[{"category_id":11,"amount":-1000000}]`},
+		{name: "split cleared gives []", method: http.MethodPut, path: "/transactions/7/splits",
+			body: `{"splits":[]}`, wantStatus: http.StatusOK, wantBody: `"splits":[]`},
+		{name: "split invalid", svcErr: service.ErrInvalidSplit, method: http.MethodPut, path: "/transactions/7/splits",
+			body: `{"splits":[{"category":"debt","amount":9000000}]}`, wantStatus: http.StatusBadRequest, wantBody: "split parts"},
+		{name: "split not found", svcErr: service.ErrNotFound, method: http.MethodPut, path: "/transactions/999/splits",
+			body: `{"splits":[{"category":"debt","amount":1}]}`, wantStatus: http.StatusNotFound},
+		{name: "split bad id", method: http.MethodPut, path: "/transactions/abc/splits",
+			body: `{"splits":[]}`, wantStatus: http.StatusBadRequest},
+		{name: "split broken json", method: http.MethodPut, path: "/transactions/7/splits",
+			body: `{"splits":`, wantStatus: http.StatusBadRequest, wantBody: "invalid JSON body"},
 	}
 
 	for _, tt := range tests {
@@ -111,4 +141,43 @@ func TestTransactionHandler(t *testing.T) {
 			}
 		})
 	}
+}
+
+func TestSplitSendsParts(t *testing.T) {
+	var got []service.SplitInput
+	r := newTestRouter(fakeTxService{parts: &got})
+	w := httptest.NewRecorder()
+	req := httptest.NewRequest(http.MethodPut, "/transactions/7/splits",
+		strings.NewReader(`{"splits":[{"category":"debt","amount":1000000},{"category":"shop","amount":250000}]}`))
+	req.Header.Set("Content-Type", "application/json")
+
+	r.ServeHTTP(w, req)
+
+	if w.Code != http.StatusOK {
+		t.Fatalf("status = %d, want 200; body %s", w.Code, w.Body)
+	}
+	want := []service.SplitInput{{CategoryCode: "debt", Amount: 1_000_000}, {CategoryCode: "shop", Amount: 250_000}}
+	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
+		t.Errorf("service got %v, want %v", got, want)
+	}
+}
+
+func TestListIncludesEmptySplits(t *testing.T) {
+	gin.SetMode(gin.TestMode)
+	r := gin.New()
+	r.GET("/transactions", NewTransactionHandler(listOneTx{}).List)
+	w := httptest.NewRecorder()
+
+	r.ServeHTTP(w, httptest.NewRequest(http.MethodGet, "/transactions?month=2026-11", nil))
+
+	if w.Code != http.StatusOK || !strings.Contains(w.Body.String(), `"splits":[]`) {
+		t.Errorf("status %d body %s, want 200 with \"splits\":[]", w.Code, w.Body)
+	}
+}
+
+// listOneTx lists one transaction that is not split.
+type listOneTx struct{ fakeTxService }
+
+func (listOneTx) ListByMonth(context.Context, time.Time) ([]service.Transaction, error) {
+	return []service.Transaction{{ID: 1, Amount: -45000, Description: "CIRCLE K"}}, nil
 }

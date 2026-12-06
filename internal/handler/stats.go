@@ -43,7 +43,7 @@ type categoryTotalResponse struct {
 }
 
 type incomeShareResponse struct {
-	Group     string  `json:"group" example:"need"` // need, want, invest (saving), debt, "" (uncategorized), left
+	Group     string  `json:"group" example:"need"` // need, want, save (invest + debt), "" (uncategorized), left
 	Name      string  `json:"name" example:"Thiết yếu"`
 	Amount    int64   `json:"amount" example:"4000000"`   // VND; left is negative when spending exceeds income
 	Percent   float64 `json:"percent" example:"40"`       // share of income
@@ -55,7 +55,7 @@ type incomeShareResponse struct {
 type incomeSplitResponse struct {
 	Month  string                `json:"month" example:"2026-11"`
 	Income int64                 `json:"income" example:"10000000"`
-	Groups []incomeShareResponse `json:"groups"` // need, want, invest (saving, at least 20%), debt, uncategorized (when any), left; empty without income
+	Groups []incomeShareResponse `json:"groups"` // need, want, save (invest + debt, at least 20%), uncategorized (when any), left; empty without income
 }
 
 // Monthly handles GET /stats/monthly?from=2026-01&to=2026-11 (both months included).

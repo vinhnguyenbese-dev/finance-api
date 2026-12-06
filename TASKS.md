@@ -370,8 +370,10 @@ Bước phân loại thứ tư từng làm ở đây đã được gỡ ở T27.
 - Gỡ bước phân loại thứ tư và cột độ tin cậy của nó (migration 000005). Chuỗi phân loại còn tag → luật đã học → từ khoá. *(Đã làm ở T27.)*
 - Đọc email biên lai chuyển tiền Vietcombank từ Gmail: đồng bộ theo mốc `historyId` (bảng `gmail_sync`), chống trùng với Excel bằng số lệnh (`bank_ref`), Pub/Sub push qua webhook `/gmail/push`. *(Đã làm ở T28: chạy thật với biên lai ngày 1/12; push qua Pub/Sub còn chờ deploy.)*
 - Nút Xoá cạnh nút Lưu ở trang Giao dịch, hỏi lại bằng popup trước khi xoá, để gỡ giao dịch nhập nhầm. *(Đã làm ở T29: popover HTML, không cần JS; route `POST /ui/transactions/:id/delete`.)*
-- Tỷ lệ chi trên tổng thu theo quy tắc 50/30/20: thiết yếu (tối đa 50%), mong muốn (tối đa 30%), tiết kiệm và đầu tư (tối thiểu 20%), trả nợ, chênh lệch, trên trang Tổng quan và `GET /stats/income-split`. Nhóm của mỗi danh mục lưu ở `categories.budget_group` (migration 000008). *(Đã làm ở T30.)*
+- Tỷ lệ chi trên tổng thu theo quy tắc 50/30/20: thiết yếu (tối đa 50%), mong muốn (tối đa 30%), tiết kiệm, đầu tư và trả nợ (tối thiểu 20%), chênh lệch, trên trang Tổng quan và `GET /stats/income-split`. Nhóm của mỗi danh mục lưu ở `categories.budget_group` (migration 000008). *(Đã làm ở T30.)*
 - Đăng nhập JWT: một tài khoản (`go run ./cmd/create-user`), access token 15 phút (HS256) và refresh token 30 ngày lưu dạng SHA-256, đổi mới mỗi lần refresh, dùng lại token cũ thì thu hồi mọi phiên. API nhận `Authorization: Bearer`, trang `/ui` dùng cookie HttpOnly và có trang đăng nhập (migration 000009). *(Đã làm ở T32.)*
+- Nhóm 50/30/20 theo cách dùng thật: Chuyển tiền (gửi gia đình) là thiết yếu, thêm danh mục Ăn ngoài (tag `fdo`, mong muốn), phần 20% gồm đầu tư và trả nợ. Seed ghi nhóm cho mọi danh mục, để máy mới cài cũng có nhóm (migration 000010, 000011). *(Đã làm ở T34.)*
+- Tách một giao dịch thành nhiều phần, mỗi phần một danh mục (ví dụ chuyển 3tr cho mẹ: 2tr gửi hằng tháng, 1tr trả nợ). Phần tách lưu ở `transaction_splits`, phần còn lại giữ danh mục của giao dịch; các báo cáo đọc view `transaction_lines`. Nút Tách trên trang Giao dịch và `PUT /transactions/{id}/splits` (migration 000012). *(Đã làm ở T35.)*
 
 ## Không làm trước 7/12 (giai đoạn 2)
 

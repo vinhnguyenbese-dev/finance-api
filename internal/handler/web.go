@@ -86,6 +86,7 @@ var doneNotices = map[string]string{
 	"saved":     "Đã lưu các dòng đã sửa. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ theo danh mục bạn chọn.",
 	"nochange":  "Không có dòng nào thay đổi để lưu.",
 	"deleted":   "Đã xoá giao dịch.",
+	"split":     "Đã lưu cách tách giao dịch.",
 }
 
 // msgBadID answers a row form whose transaction id is not a positive integer.
@@ -94,6 +95,17 @@ const msgBadID = "Mã giao dịch phải là số nguyên dương."
 // errPickCategory: a row of the transactions table was saved without a
 // category (it is still "Chưa phân loại"). Saving needs one.
 var errPickCategory = errors.New("pick a category before saving")
+
+// Errors of the split form: a row with only a category or only an amount,
+// and an amount that is not a number.
+var (
+	errSplitRow    = errors.New("a split part needs a category and an amount")
+	errSplitAmount = errors.New("a split amount is not a number")
+)
+
+// emptySplitRows is how many blank rows the split popup adds after the
+// existing parts, as long as MaxSplits allows.
+const emptySplitRows = 2
 
 // webMessage is the Vietnamese text the page shows for a service error. The
 // JSON API keeps the English err.Error(); the status still comes from
@@ -116,6 +128,8 @@ func webMessage(err error) string {
 		return "Không có danh mục này."
 	case errors.Is(err, service.ErrInvalidNote):
 		return fmt.Sprintf("Ghi chú dài tối đa %d ký tự.", service.MaxNoteLength)
+	case errors.Is(err, service.ErrInvalidSplit):
+		return fmt.Sprintf("Mỗi phần phải lớn hơn 0, tối đa %d phần, và tổng các phần phải nhỏ hơn số tiền giao dịch.", service.MaxSplits)
 	case errors.Is(err, service.ErrInvalidInput):
 		return "Không đọc được file sao kê. File cần một dòng tiêu đề có ngày, mô tả và số tiền (hoặc ghi nợ, ghi có)."
 	}
@@ -126,6 +140,12 @@ func webMessage(err error) string {
 func webError(c *gin.Context, err error) (int, string) {
 	if errors.Is(err, errPickCategory) {
 		return http.StatusBadRequest, "Hãy chọn danh mục trước khi lưu."
+	}
+	if errors.Is(err, errSplitRow) {
+		return http.StatusBadRequest, "Mỗi phần cần cả danh mục và số tiền."
+	}
+	if errors.Is(err, errSplitAmount) {
+		return http.StatusBadRequest, "Nhập số tiền bằng đồng, ví dụ 45.000."
 	}
 	status, _ := errorStatus(c, err)
 	return status, webMessage(err)
@@ -240,6 +260,17 @@ type categoryBar struct {
 type txRow struct {
 	service.Transaction
 	CategoryCode string
+	CategoryName string    // "" when uncategorized
+	Rest         int64     // what stays in the row's own category: Amount minus the parts
+	Parts        []partRow // parts split off into other categories
+	FormParts    []partRow // rows of the split popup: Parts, then blank rows
+}
+
+// partRow is one part split off a transaction, or a blank row of the popup.
+type partRow struct {
+	Code, Name string // "" when the category was deleted, or on a blank row
+	Amount     int64  // signed like the transaction; 0 on a blank row
+	Input      string // the amount as the popup's field shows it: 1.000.000
 }
 
 // notice is the banner at the top of the page.
@@ -451,6 +482,65 @@ func (h *WebHandler) DeleteRow(c *gin.Context) {
 	redirectTo(c, pageTransactions, month, "deleted", filter)
 }
 
+// SplitRow handles the split popup on a row (POST /ui/transactions/12/split).
+// Lưu: the filled rows become the parts split off the transaction, replacing
+// the old ones; no filled row removes the split. Bỏ tách removes it whatever
+// the rows hold. The answer goes back to the same list (month and filter).
+func (h *WebHandler) SplitRow(c *gin.Context) {
+	month := h.formMonth(c)
+	filter := c.PostForm("filter")
+	fail := func(err error) {
+		status, msg := webError(c, err)
+		h.render(c, pageTransactions, status, month, pageData{Filter: filter, Notice: notice{Text: msg, Error: true}})
+	}
+	id, err := strconv.ParseInt(c.Param("id"), 10, 64)
+	if err != nil || id <= 0 {
+		h.render(c, pageTransactions, http.StatusBadRequest, month, pageData{Filter: filter, Notice: notice{Text: msgBadID, Error: true}})
+		return
+	}
+	// Bỏ tách sends clear=1: the split goes, whatever the rows still hold.
+	parts := []service.SplitInput{}
+	if c.PostForm("clear") != "1" {
+		parts, err = splitParts(c.PostFormArray("part-category"), c.PostFormArray("part-amount"))
+		if err != nil {
+			fail(err)
+			return
+		}
+	}
+	if _, err := h.tx.Split(c.Request.Context(), id, parts); err != nil {
+		fail(err)
+		return
+	}
+	redirectTo(c, pageTransactions, month, "split", filter)
+}
+
+// splitParts pairs the category and amount fields of the split popup, row by
+// row. A row with both empty is skipped; a row with only one of them is
+// errSplitRow, so nothing the user typed is dropped silently. Amounts are
+// read like the add form ("1.000.000", "1000000 VND") and sent positive: the
+// service gives them the sign of the transaction.
+func splitParts(codes, amounts []string) ([]service.SplitInput, error) {
+	if len(codes) != len(amounts) {
+		return nil, errSplitRow
+	}
+	parts := []service.SplitInput{}
+	for i := range codes {
+		code, text := strings.TrimSpace(codes[i]), strings.TrimSpace(amounts[i])
+		if code == "" && text == "" {
+			continue
+		}
+		if code == "" || text == "" {
+			return nil, errSplitRow
+		}
+		amount, err := importer.ParseAmount(text)
+		if err != nil {
+			return nil, errSplitAmount
+		}
+		parts = append(parts, service.SplitInput{CategoryCode: code, Amount: amount})
+	}
+	return parts, nil
+}
+
 // rowField names a field of row id in the transactions form: category-12.
 func rowField(name string, id int64) string {
 	return name + "-" + strconv.FormatInt(id, 10)
@@ -655,10 +745,10 @@ func (h *WebHandler) loadTransactions(ctx context.Context, month time.Time, data
 		return err
 	}
 	data.Categories = cats
-	codes := make(map[int64]string, len(cats))
+	byID := make(map[int64]service.Category, len(cats))
 	known := data.Filter == "" || data.Filter == filterNone
 	for _, cat := range cats {
-		codes[cat.ID] = cat.Code
+		byID[cat.ID] = cat
 		known = known || cat.Code == data.Filter
 	}
 	if !known {
@@ -671,37 +761,78 @@ func (h *WebHandler) loadTransactions(ctx context.Context, month time.Time, data
 	}
 	data.Rows = make([]txRow, 0, len(txs))
 	for i := len(txs) - 1; i >= 0; i-- {
-		row := txRow{Transaction: txs[i]}
-		if id := txs[i].CategoryID; id != nil {
-			row.CategoryCode = codes[*id]
+		row := newTxRow(txs[i], byID)
+		// A split row counts per line: the rest in its own category, then
+		// each part. The row shows when one line matches the filter, and the
+		// totals add only the lines that match.
+		lines := append([]partRow{{Code: row.CategoryCode, Amount: row.Rest}}, row.Parts...)
+		shown := false
+		for _, l := range lines {
+			if !matchesFilter(l.Code, data.Filter) {
+				continue
+			}
+			shown = true
+			if l.Code == categorizer.CodeInternal && data.Filter != categorizer.CodeInternal {
+				data.RowsSkipped++
+				continue
+			}
+			if l.Amount > 0 {
+				data.RowsIncome += l.Amount
+			} else {
+				data.RowsExpense -= l.Amount
+			}
 		}
-		if !matchesFilter(row, data.Filter) {
-			continue
-		}
-		data.Rows = append(data.Rows, row)
-		if row.CategoryCode == categorizer.CodeInternal && data.Filter != categorizer.CodeInternal {
-			data.RowsSkipped++
-			continue
-		}
-		if row.Amount > 0 {
-			data.RowsIncome += row.Amount
-		} else {
-			data.RowsExpense -= row.Amount
+		if shown {
+			data.Rows = append(data.Rows, row)
 		}
 	}
 	return nil
 }
 
-// matchesFilter says whether row belongs on the transactions page filtered by
-// filter (a category code, filterNone, or "" for all).
-func matchesFilter(row txRow, filter string) bool {
+// newTxRow adds to tx what the transactions page shows: category codes and
+// names, the parts and the rest, and the rows of the split popup.
+func newTxRow(tx service.Transaction, byID map[int64]service.Category) txRow {
+	row := txRow{Transaction: tx, Rest: tx.Amount}
+	if tx.CategoryID != nil {
+		cat := byID[*tx.CategoryID]
+		row.CategoryCode, row.CategoryName = cat.Code, cat.Name
+	}
+	for _, s := range tx.Splits {
+		part := partRow{Amount: s.Amount, Input: groupVND(absVND(s.Amount))}
+		if s.CategoryID != nil {
+			cat := byID[*s.CategoryID]
+			part.Code, part.Name = cat.Code, cat.Name
+		}
+		row.Parts = append(row.Parts, part)
+		row.Rest -= s.Amount
+	}
+	row.FormParts = append([]partRow(nil), row.Parts...)
+	for n := 0; n < emptySplitRows && len(row.FormParts) < service.MaxSplits; n++ {
+		row.FormParts = append(row.FormParts, partRow{})
+	}
+	return row
+}
+
+// absVND is the size of an amount, for the split popup, whose fields take
+// positive amounts. Amounts are far from math.MinInt64, so -v cannot overflow.
+func absVND(v int64) int64 {
+	if v < 0 {
+		return -v
+	}
+	return v
+}
+
+// matchesFilter says whether a line in category code (one row, or one part
+// of a split row) belongs on the transactions page filtered by filter (a
+// category code, filterNone, or "" for all).
+func matchesFilter(code, filter string) bool {
 	switch filter {
 	case "":
 		return true
 	case filterNone:
-		return row.CategoryCode == ""
+		return code == ""
 	}
-	return row.CategoryCode == filter
+	return code == filter
 }
 
 // loadImport fills the categories of the add form and the tags the user can
@@ -797,7 +928,7 @@ func newShareRows(split service.IncomeSplit) []shareRow {
 			IncomeShare: s,
 			Width:       min(max(s.Percent, 0), 100),
 			Mark:        max(s.Max, s.Min),
-			Kept:        s.Group == service.GroupInvest || s.Group == service.GroupLeft,
+			Kept:        s.Group == service.GroupSave || s.Group == service.GroupLeft,
 		})
 	}
 	return rows
@@ -879,6 +1010,13 @@ func addFormField(err error) string {
 // thousands, a real minus sign and the đồng sign after a no-break space, so
 // the number never wraps away from its unit: −1.250.000 ₫.
 func formatVND(v int64) string {
+	return groupVND(v) + " ₫"
+}
+
+// groupVND writes an amount with dots between thousands and a real minus
+// sign, without the unit: −1.250.000. Form fields use it, the page uses
+// formatVND.
+func groupVND(v int64) string {
 	u := uint64(v)
 	sign := ""
 	if v < 0 {
@@ -895,6 +1033,5 @@ func formatVND(v int64) string {
 		}
 		b.WriteRune(d)
 	}
-	b.WriteString(" ₫")
 	return b.String()
 }

@@ -30,6 +30,10 @@ type TransactionRepo interface {
 	UpsertCategoryRule(ctx context.Context, arg repository.UpsertCategoryRuleParams) error
 	GetCategoryByCode(ctx context.Context, code string) (repository.Category, error)
 	ListCategories(ctx context.Context) ([]repository.Category, error)
+	CreateSplit(ctx context.Context, arg repository.CreateSplitParams) error
+	DeleteSplits(ctx context.Context, transactionID int64) error
+	ListSplitsByTransaction(ctx context.Context, transactionID int64) ([]repository.TransactionSplit, error)
+	ListSplitsByDateRange(ctx context.Context, arg repository.ListSplitsByDateRangeParams) ([]repository.TransactionSplit, error)
 }
 
 // TxFunc runs fn inside one database transaction: everything fn does through
@@ -57,6 +61,7 @@ type Transaction struct {
 	UserCorrected bool
 	CreatedAt     time.Time
 	Note          *string // the user's note: what the money was for
+	Splits        []Split // parts split off into other categories; nil when not split
 }
 
 // MaxNoteLength is the longest note the user can write, in characters
@@ -154,7 +159,13 @@ func (s *TransactionService) Get(ctx context.Context, id int64) (Transaction, er
 	if err != nil {
 		return Transaction{}, fmt.Errorf("get transaction %d: %w", id, err)
 	}
-	return toTransaction(row), nil
+	splits, err := s.repo.ListSplitsByTransaction(ctx, id)
+	if err != nil {
+		return Transaction{}, fmt.Errorf("list splits of transaction %d: %w", id, err)
+	}
+	tx := toTransaction(row)
+	tx.Splits = toSplits(splits)
+	return tx, nil
 }
 
 // Delete removes transaction id, for one added by mistake; ErrNotFound when
@@ -182,10 +193,24 @@ func (s *TransactionService) ListByMonth(ctx context.Context, month time.Time) (
 	if err != nil {
 		return nil, fmt.Errorf("list transactions %s: %w", from.Format("2006-01"), err)
 	}
+	// One query for the parts of the whole month, not one per transaction.
+	splitRows, err := s.repo.ListSplitsByDateRange(ctx, repository.ListSplitsByDateRangeParams{
+		FromDate: from,
+		ToDate:   to,
+	})
+	if err != nil {
+		return nil, fmt.Errorf("list splits %s: %w", from.Format("2006-01"), err)
+	}
+	byTx := map[int64][]repository.TransactionSplit{}
+	for _, r := range splitRows {
+		byTx[r.TransactionID] = append(byTx[r.TransactionID], r)
+	}
 
 	out := make([]Transaction, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, toTransaction(r))
+		tx := toTransaction(r)
+		tx.Splits = toSplits(byTx[r.ID])
+		out = append(out, tx)
 	}
 	return out, nil
 }

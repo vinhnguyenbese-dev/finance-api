@@ -15,6 +15,7 @@ import (
 // Category codes. They must match categories.code in db/seed/seed.sql.
 const (
 	CodeFood          = "food"
+	CodeEatOut        = "eat_out" // eating and drinking out: a want, where food is a need
 	CodeMove          = "move"
 	CodeBill          = "bill"
 	CodeShop          = "shop"

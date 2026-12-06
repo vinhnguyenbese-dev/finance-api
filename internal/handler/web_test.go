@@ -28,6 +28,7 @@ type webTx struct {
 	created *service.CreateTransactionInput
 	saved   []string // one "id code note" per row saved, in order
 	deleted []int64
+	split   []string // one "id parts" per split saved, in order
 	failIDs map[int64]error
 }
 
@@ -64,6 +65,14 @@ func (f *webTx) UpdateCategory(_ context.Context, id int64, code, note string) (
 
 func (f *webTx) Categories(context.Context) ([]service.Category, error) {
 	return f.cats, nil
+}
+
+func (f *webTx) Split(_ context.Context, id int64, parts []service.SplitInput) (service.Transaction, error) {
+	if f.err != nil {
+		return service.Transaction{}, f.err
+	}
+	f.split = append(f.split, fmt.Sprintf("%d %v", id, parts))
+	return service.Transaction{ID: id}, nil
 }
 
 type webStats struct{ err error }
@@ -133,6 +142,7 @@ func newWebRouter(tx *webTx, stats webStats) *gin.Engine {
 	r.POST("/ui/transactions", h.Create)
 	r.POST("/ui/transactions/save", h.SaveRows)
 	r.POST("/ui/transactions/:id/delete", h.DeleteRow)
+	r.POST("/ui/transactions/:id/split", h.SplitRow)
 	r.POST("/ui/imports", h.Import)
 	return r
 }
@@ -247,7 +257,7 @@ func TestWebHandler(t *testing.T) {
 				`<span class="sr-only">Thiết yếu: 9.000.000` + nbsp + `₫, 60,0% tổng thu, tối đa 50,0%, vượt mức</span>`,
 				`style="width: 60%"`, `style="left: 50%"`, // the bar and the limit tick
 				`<span class="sr-only">Chênh lệch: 6.000.000` + nbsp + `₫, 40,0% tổng thu</span>`,
-				`<span class="sr-only">Tiết kiệm, đầu tư: 0` + nbsp + `₫, 0,0% tổng thu, tối thiểu 20,0%, chưa đạt</span>`,
+				`<span class="sr-only">Tiết kiệm, đầu tư, trả nợ: 0` + nbsp + `₫, 0,0% tổng thu, tối thiểu 20,0%, chưa đạt</span>`,
 			},
 		},
 		{
@@ -760,6 +770,163 @@ func TestTransactionsTotalsLeaveOutInternal(t *testing.T) {
 			path:    "/ui/transactions?month=2026-11&category=internal",
 			want:    []string{"<span>2 giao dịch</span>", sum("Thu", "100.000"), sum("Chi", "100.000")},
 			notWant: []string{"Không tính"},
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.path, func(t *testing.T) {
+			w := httptest.NewRecorder()
+			newWebRouter(tx, webStats{}).ServeHTTP(w, httptest.NewRequest(http.MethodGet, tt.path, nil))
+
+			if w.Code != http.StatusOK {
+				t.Fatalf("status = %d, body %s", w.Code, w.Body)
+			}
+			for _, s := range tt.want {
+				if !strings.Contains(w.Body.String(), s) {
+					t.Errorf("body does not contain %q", s)
+				}
+			}
+			for _, s := range tt.notWant {
+				if strings.Contains(w.Body.String(), s) {
+					t.Errorf("body contains %q", s)
+				}
+			}
+		})
+	}
+}
+
+func TestSplitRow(t *testing.T) {
+	tests := []struct {
+		name       string
+		form       url.Values
+		wantStatus int
+		wantSplit  []string // what the service got
+		wantText   string   // in the Location header (303) or the page (400)
+	}{
+		{
+			name: "sends the filled rows",
+			form: url.Values{"month": {"2026-11"}, "filter": {"transfer"},
+				"part-category": {"debt", ""}, "part-amount": {"1.000.000", ""}},
+			wantStatus: http.StatusSeeOther,
+			wantSplit:  []string{"7 [{debt 1000000}]"},
+			wantText:   "/ui/transactions?category=transfer&done=split&month=2026-11",
+		},
+		{
+			name:       "all rows empty clears the split",
+			form:       url.Values{"month": {"2026-11"}, "part-category": {"", ""}, "part-amount": {"", ""}},
+			wantStatus: http.StatusSeeOther,
+			wantSplit:  []string{"7 []"},
+			wantText:   "done=split",
+		},
+		{
+			name: "Bỏ tách clears whatever the rows hold",
+			form: url.Values{"month": {"2026-11"}, "clear": {"1"},
+				"part-category": {"debt", "shop"}, "part-amount": {"", "250.000"}},
+			wantStatus: http.StatusSeeOther,
+			wantSplit:  []string{"7 []"},
+			wantText:   "done=split",
+		},
+		{
+			name:       "category without amount",
+			form:       url.Values{"month": {"2026-11"}, "part-category": {"debt"}, "part-amount": {""}},
+			wantStatus: http.StatusBadRequest,
+			wantText:   "Mỗi phần cần cả danh mục và số tiền.",
+		},
+		{
+			name:       "amount without category",
+			form:       url.Values{"month": {"2026-11"}, "part-category": {""}, "part-amount": {"500000"}},
+			wantStatus: http.StatusBadRequest,
+			wantText:   "Mỗi phần cần cả danh mục và số tiền.",
+		},
+		{
+			name:       "amount that is not a number",
+			form:       url.Values{"month": {"2026-11"}, "part-category": {"debt"}, "part-amount": {"một triệu"}},
+			wantStatus: http.StatusBadRequest,
+			wantText:   "Nhập số tiền bằng đồng, ví dụ 45.000.",
+		},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			tx := &webTx{}
+			w := httptest.NewRecorder()
+			newWebRouter(tx, webStats{}).ServeHTTP(w, formRequest("/ui/transactions/7/split", tt.form))
+
+			if w.Code != tt.wantStatus {
+				t.Fatalf("status = %d, want %d; body %s", w.Code, tt.wantStatus, w.Body)
+			}
+			if fmt.Sprint(tx.split) != fmt.Sprint(tt.wantSplit) {
+				t.Errorf("service got %v, want %v", tx.split, tt.wantSplit)
+			}
+			got := w.Header().Get("Location")
+			if tt.wantStatus != http.StatusSeeOther {
+				got = w.Body.String()
+			}
+			if !strings.Contains(got, tt.wantText) {
+				t.Errorf("answer %q does not contain %q", got, tt.wantText)
+			}
+		})
+	}
+}
+
+func TestSplitRowInvalidSplit(t *testing.T) {
+	tx := &webTx{err: service.ErrInvalidSplit}
+	w := httptest.NewRecorder()
+	form := url.Values{"month": {"2026-11"}, "part-category": {"debt"}, "part-amount": {"9.000.000"}}
+	newWebRouter(tx, webStats{}).ServeHTTP(w, formRequest("/ui/transactions/7/split", form))
+
+	if w.Code != http.StatusBadRequest || !strings.Contains(w.Body.String(), "tổng các phần phải nhỏ hơn số tiền giao dịch") {
+		t.Errorf("status %d body %s, want 400 with the split message", w.Code, w.Body)
+	}
+}
+
+// A split row counts per line: the part left in its own category and each
+// part split off, so a filter finds the row through a part and its totals add
+// only the lines that match.
+func TestTransactionsSplitLines(t *testing.T) {
+	transfer, debt, food, internal := int64(9), int64(11), int64(1), int64(3)
+	day := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
+	tx := &webTx{
+		cats: []service.Category{
+			{ID: 1, Code: "food", Name: "Ăn uống"}, {ID: 3, Code: "internal", Name: "Chuyển nội bộ"},
+			{ID: 9, Code: "transfer", Name: "Chuyển tiền"}, {ID: 11, Code: "debt", Name: "Nợ"},
+		},
+		rows: []service.Transaction{
+			{ID: 1, OccurredAt: day, Amount: -3_000_000, Description: "CK cho me", CategoryID: &transfer,
+				Splits: []service.Split{{CategoryID: &debt, Amount: -1_000_000}}},
+			{ID: 2, OccurredAt: day, Amount: -45_000, Description: "CIRCLE K", CategoryID: &food},
+			{ID: 3, OccurredAt: day, Amount: -500_000, Description: "an va nap vi", CategoryID: &food,
+				Splits: []service.Split{{CategoryID: &internal, Amount: -200_000}}},
+		},
+	}
+	sum := func(label string, amount string) string {
+		return label + ` <span class="num">` + amount + nbsp + "₫</span>"
+	}
+
+	tests := []struct {
+		path          string
+		want, notWant []string
+	}{
+		{
+			path: "/ui/transactions?month=2026-11",
+			want: []string{"<span>3 giao dịch</span>", sum("Chi", "3.345.000"), "Không tính 1 khoản chuyển nội bộ",
+				`action="/ui/transactions/1/split"`, `<option value="debt" selected>Nợ</option>`, `value="1.000.000"`},
+		},
+		{
+			path:    "/ui/transactions?month=2026-11&category=debt",
+			want:    []string{"<span>1 giao dịch</span>", sum("Chi", "1.000.000"), "CK cho me"},
+			notWant: []string{"CIRCLE K"},
+		},
+		{
+			path: "/ui/transactions?month=2026-11&category=transfer",
+			want: []string{"<span>1 giao dịch</span>", sum("Chi", "2.000.000")},
+		},
+		{
+			path:    "/ui/transactions?month=2026-11&category=internal",
+			want:    []string{"<span>1 giao dịch</span>", sum("Chi", "200.000"), "an va nap vi"},
+			notWant: []string{"Không tính"},
+		},
+		{
+			path: "/ui/transactions?month=2026-11&category=food",
+			want: []string{"<span>2 giao dịch</span>", sum("Chi", "345.000")},
 		},
 	}
 	for _, tt := range tests {

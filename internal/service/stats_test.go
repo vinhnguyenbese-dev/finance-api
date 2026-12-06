@@ -105,7 +105,7 @@ func TestStatsIncomeSplit(t *testing.T) {
 	if got.Income != 10_000_000 || len(got.Groups) == 0 || got.Groups[0].Group != GroupNeed || got.Groups[0].Percent != 40 {
 		t.Fatalf("got %+v, want income 10000000 with needs at 40%%", got)
 	}
-	if save := got.Groups[2]; save.Group != GroupInvest || save.Percent != 0 || !save.OffTarget {
+	if save := got.Groups[2]; save.Group != GroupSave || save.Percent != 0 || !save.OffTarget {
 		t.Errorf("saving = %+v, want 0%% and below the 20%% target", save)
 	}
 	if repo.gotMonthly.FromDate != date("2026-11-01") || repo.gotMonthly.ToDate != date("2026-12-01") {

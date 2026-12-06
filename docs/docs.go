@@ -568,6 +568,70 @@ const docTemplate = `{
                     }
                 }
             }
+        },
+        "/transactions/{id}/splits": {
+            "put": {
+                "security": [
+                    {
+                        "BearerAuth": []
+                    }
+                ],
+                "description": "Replaces the parts split off a transaction into other categories, for example 3,000,000 sent to mum as 2,000,000 monthly support plus 1,000,000 debt repayment. Amounts are positive and take the sign of the transaction. The transaction keeps its own category for what is left, which must stay above zero: at most 5 parts, together below the amount. An empty list removes the split. Splitting learns no rule.",
+                "consumes": [
+                    "application/json"
+                ],
+                "produces": [
+                    "application/json"
+                ],
+                "tags": [
+                    "transactions"
+                ],
+                "summary": "Split a transaction into parts",
+                "parameters": [
+                    {
+                        "type": "integer",
+                        "description": "Transaction ID",
+                        "name": "id",
+                        "in": "path",
+                        "required": true
+                    },
+                    {
+                        "description": "Parts to split off",
+                        "name": "body",
+                        "in": "body",
+                        "required": true,
+                        "schema": {
+                            "$ref": "#/definitions/handler.splitRequest"
+                        }
+                    }
+                ],
+                "responses": {
+                    "200": {
+                        "description": "OK",
+                        "schema": {
+                            "$ref": "#/definitions/handler.transactionResponse"
+                        }
+                    },
+                    "400": {
+                        "description": "Bad Request",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
+                    "404": {
+                        "description": "Not Found",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    },
+                    "500": {
+                        "description": "Internal Server Error",
+                        "schema": {
+                            "$ref": "#/definitions/handler.errorResponse"
+                        }
+                    }
+                }
+            }
         }
     },
     "definitions": {
@@ -677,7 +741,7 @@ const docTemplate = `{
                     "example": 4000000
                 },
                 "group": {
-                    "description": "need, want, invest (saving), debt, \"\" (uncategorized), left",
+                    "description": "need, want, save (invest + debt), \"\" (uncategorized), left",
                     "type": "string",
                     "example": "need"
                 },
@@ -708,7 +772,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "groups": {
-                    "description": "need, want, invest (saving, at least 20%), debt, uncategorized (when any), left; empty without income",
+                    "description": "need, want, save (invest + debt, at least 20%), uncategorized (when any), left; empty without income",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.incomeShareResponse"
@@ -782,6 +846,46 @@ const docTemplate = `{
                 }
             }
         },
+        "handler.splitPart": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "VND, positive; takes the sign of the transaction",
+                    "type": "integer",
+                    "example": 1000000
+                },
+                "category": {
+                    "description": "category code",
+                    "type": "string",
+                    "example": "debt"
+                }
+            }
+        },
+        "handler.splitRequest": {
+            "type": "object",
+            "properties": {
+                "splits": {
+                    "description": "Parts to split off; they replace the current ones, and [] removes the split.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.splitPart"
+                    }
+                }
+            }
+        },
+        "handler.splitResponse": {
+            "type": "object",
+            "properties": {
+                "amount": {
+                    "description": "VND, same sign as the transaction",
+                    "type": "integer",
+                    "example": -1000000
+                },
+                "category_id": {
+                    "type": "integer"
+                }
+            }
+        },
         "handler.tokenResponse": {
             "type": "object",
             "properties": {
@@ -837,6 +941,13 @@ const docTemplate = `{
                 },
                 "source": {
                     "type": "string"
+                },
+                "splits": {
+                    "description": "Parts split off into other categories; [] when not split. The\ntransaction's own category holds what is left: amount minus the parts.",
+                    "type": "array",
+                    "items": {
+                        "$ref": "#/definitions/handler.splitResponse"
+                    }
                 },
                 "user_corrected": {
                     "type": "boolean"
