@@ -297,8 +297,8 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .tx { width: 100%; border-collapse: collapse; overflow: hidden; table-layout: fixed; }
 .tx__c-date { width: 72px; }
 .tx__c-cat { width: 180px; }
-.tx__c-note { width: 240px; }
-.tx__c-act { width: 168px; }
+.tx__c-note { width: 184px; }
+.tx__c-act { width: 224px; }
 .tx__c-amt { width: 140px; }
 .tx th { font-size: 13px; font-weight: 500; color: var(--p-muted); text-align: left; padding: var(--s-3); border-bottom: 1px solid var(--line); }
 .tx td { padding: 10px var(--s-3); border-bottom: 1px solid var(--line); vertical-align: middle; }
@@ -324,6 +324,18 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .confirm__amt { font-size: 20px; margin: var(--s-2) 0 var(--s-3); }
 .confirm__actions { display: flex; justify-content: flex-end; gap: var(--s-3); margin-top: var(--s-5); }
 .confirm .btn { flex: none; width: auto; padding: 0 var(--s-5); }
+/* Parts of a split row, listed under its description, then what is left in
+   the row's own category. */
+.tx__parts { list-style: none; margin: var(--s-1) 0 0; padding: 0; display: grid; gap: 2px; font-size: 14px; }
+.tx__parts li { display: flex; justify-content: space-between; gap: var(--s-3); max-width: 320px; }
+/* Split popup: one row per part, category then amount. Bỏ tách sits apart
+   on the left, away from Lưu. */
+.split { width: min(480px, calc(100vw - 32px)); }
+.split__rows { display: grid; gap: var(--s-2); margin-top: var(--s-4); }
+.split__row { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: var(--s-2); }
+.split__row select, .split__row input { height: 40px; font-size: 15px; padding: 0 var(--s-2); }
+.split__row input { text-align: right; font-family: var(--font-mono); }
+.split__clear { margin-right: auto; color: var(--p-error); }
 /* The "Lưu tất cả" bar stays on screen while the table scrolls. */
 .tx-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-4); padding: var(--s-3) var(--s-4); background: var(--p-panel); border-bottom: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; }
 .tx-bar p { font-size: 14px; }
@@ -419,8 +431,8 @@ input:hover, select:hover { border-color: var(--p-ink); }
   .tx td.r { grid-column: 2; grid-row: 1 / span 2; text-align: right; }
   .tx td.tx__main { grid-column: 1; min-width: 0; }
   .tx td.tx__main { grid-row: 2; }
-  .tx td.tx__pick { grid-column: 1; grid-row: 3; margin-top: var(--s-2); }
-  .tx td.tx__act { grid-column: 2; grid-row: 3; margin-top: var(--s-2); }
+  .tx td.tx__pick { grid-column: 1 / -1; grid-row: 3; margin-top: var(--s-2); }
+  .tx td.tx__act { grid-column: 1 / -1; grid-row: 5; margin-top: var(--s-2); }
   .tx td.tx__note { grid-column: 1 / -1; grid-row: 4; }
   .tx__pick select, .tx__note input, .tx__act .btn { height: 44px; }
   .pick { width: 100%; flex-wrap: wrap; }
