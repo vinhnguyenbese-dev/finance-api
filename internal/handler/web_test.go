@@ -805,9 +805,9 @@ func TestSplitRow(t *testing.T) {
 		{
 			name: "sends the filled rows",
 			form: url.Values{"month": {"2026-11"}, "filter": {"transfer"},
-				"part-category": {"debt", ""}, "part-amount": {"1.000.000", ""}},
+				"part-category": {"debt", ""}, "part-amount": {"1.000.000", ""}, "part-note": {" tra no ", ""}},
 			wantStatus: http.StatusSeeOther,
-			wantSplit:  []string{"7 [{debt 1000000}]"},
+			wantSplit:  []string{"7 [{debt 1000000  tra no }]"},
 			wantText:   "/ui/transactions?category=transfer&done=split&month=2026-11",
 		},
 		{
@@ -834,6 +834,13 @@ func TestSplitRow(t *testing.T) {
 		{
 			name:       "amount without category",
 			form:       url.Values{"month": {"2026-11"}, "part-category": {""}, "part-amount": {"500000"}},
+			wantStatus: http.StatusBadRequest,
+			wantText:   "Mỗi phần cần cả danh mục và số tiền.",
+		},
+		{
+			name: "note without category and amount",
+			form: url.Values{"month": {"2026-11"}, "part-category": {""}, "part-amount": {""},
+				"part-note": {"tra no"}},
 			wantStatus: http.StatusBadRequest,
 			wantText:   "Mỗi phần cần cả danh mục và số tiền.",
 		},
@@ -883,6 +890,7 @@ func TestSplitRowInvalidSplit(t *testing.T) {
 // only the lines that match.
 func TestTransactionsSplitLines(t *testing.T) {
 	transfer, debt, food, internal := int64(9), int64(11), int64(1), int64(3)
+	debtNote := "tra no thang 11"
 	day := time.Date(2026, 11, 20, 0, 0, 0, 0, time.UTC)
 	tx := &webTx{
 		cats: []service.Category{
@@ -891,7 +899,7 @@ func TestTransactionsSplitLines(t *testing.T) {
 		},
 		rows: []service.Transaction{
 			{ID: 1, OccurredAt: day, Amount: -3_000_000, Description: "CK cho me", CategoryID: &transfer,
-				Splits: []service.Split{{CategoryID: &debt, Amount: -1_000_000}}},
+				Splits: []service.Split{{CategoryID: &debt, Amount: -1_000_000, Note: &debtNote}}},
 			{ID: 2, OccurredAt: day, Amount: -45_000, Description: "CIRCLE K", CategoryID: &food},
 			{ID: 3, OccurredAt: day, Amount: -500_000, Description: "an va nap vi", CategoryID: &food,
 				Splits: []service.Split{{CategoryID: &internal, Amount: -200_000}}},
@@ -908,7 +916,8 @@ func TestTransactionsSplitLines(t *testing.T) {
 		{
 			path: "/ui/transactions?month=2026-11",
 			want: []string{"<span>3 giao dịch</span>", sum("Chi", "3.345.000"), "Không tính 1 khoản chuyển nội bộ",
-				`action="/ui/transactions/1/split"`, `<option value="debt" selected>Nợ</option>`, `value="1.000.000"`},
+				`action="/ui/transactions/1/split"`, `<option value="debt" selected>Nợ</option>`, `value="1.000.000"`,
+				`placeholder="Ghi chú (không bắt buộc)" value="tra no thang 11"`, `<span class="tx__part-note">tra no thang 11</span>`},
 		},
 		{
 			path:    "/ui/transactions?month=2026-11&category=debt",

@@ -187,6 +187,7 @@ type TransactionSplit struct {
 	CategoryID    sql.NullInt64
 	Amount        int64
 	CreatedAt     time.Time
+	Note          sql.NullString
 }
 
 type User struct {

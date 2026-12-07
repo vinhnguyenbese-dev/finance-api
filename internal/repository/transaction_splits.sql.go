@@ -12,19 +12,26 @@ import (
 )
 
 const createSplit = `-- name: CreateSplit :exec
-INSERT INTO transaction_splits (transaction_id, category_id, amount)
-VALUES (?, ?, ?)
+INSERT INTO transaction_splits (transaction_id, category_id, amount, note)
+VALUES (?, ?, ?, ?)
 `
 
 type CreateSplitParams struct {
 	TransactionID int64
 	CategoryID    sql.NullInt64
 	Amount        int64
+	Note          sql.NullString
 }
 
-// Thêm một phần tách của giao dịch. amount cùng dấu với giao dịch gốc (service lo).
+// Thêm một phần tách của giao dịch. amount cùng dấu với giao dịch gốc (service lo);
+// note là ghi chú của phần này, NULL khi bỏ trống.
 func (q *Queries) CreateSplit(ctx context.Context, arg CreateSplitParams) error {
-	_, err := q.db.ExecContext(ctx, createSplit, arg.TransactionID, arg.CategoryID, arg.Amount)
+	_, err := q.db.ExecContext(ctx, createSplit,
+		arg.TransactionID,
+		arg.CategoryID,
+		arg.Amount,
+		arg.Note,
+	)
 	return err
 }
 
@@ -40,7 +47,7 @@ func (q *Queries) DeleteSplits(ctx context.Context, transactionID int64) error {
 }
 
 const listSplitsByDateRange = `-- name: ListSplitsByDateRange :many
-SELECT s.id, s.transaction_id, s.category_id, s.amount, s.created_at
+SELECT s.id, s.transaction_id, s.category_id, s.amount, s.created_at, s.note
 FROM transaction_splits s
 JOIN transactions t ON t.id = s.transaction_id
 WHERE t.occurred_at >= ?
@@ -70,6 +77,7 @@ func (q *Queries) ListSplitsByDateRange(ctx context.Context, arg ListSplitsByDat
 			&i.CategoryID,
 			&i.Amount,
 			&i.CreatedAt,
+			&i.Note,
 		); err != nil {
 			return nil, err
 		}
@@ -85,7 +93,7 @@ func (q *Queries) ListSplitsByDateRange(ctx context.Context, arg ListSplitsByDat
 }
 
 const listSplitsByTransaction = `-- name: ListSplitsByTransaction :many
-SELECT id, transaction_id, category_id, amount, created_at
+SELECT id, transaction_id, category_id, amount, created_at, note
 FROM transaction_splits
 WHERE transaction_id = ?
 ORDER BY id
@@ -107,6 +115,7 @@ func (q *Queries) ListSplitsByTransaction(ctx context.Context, transactionID int
 			&i.CategoryID,
 			&i.Amount,
 			&i.CreatedAt,
+			&i.Note,
 		); err != nil {
 			return nil, err
 		}

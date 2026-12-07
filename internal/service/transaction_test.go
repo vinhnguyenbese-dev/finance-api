@@ -148,7 +148,7 @@ func (f *fakeRepo) CreateSplit(_ context.Context, p repository.CreateSplitParams
 	}
 	f.nextSplitID++
 	f.splits = append(f.splits, repository.TransactionSplit{
-		ID: f.nextSplitID, TransactionID: p.TransactionID, CategoryID: p.CategoryID, Amount: p.Amount,
+		ID: f.nextSplitID, TransactionID: p.TransactionID, CategoryID: p.CategoryID, Amount: p.Amount, Note: p.Note,
 	})
 	return nil
 }
