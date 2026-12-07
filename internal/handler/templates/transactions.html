@@ -41,7 +41,7 @@
         {{with .Counterparty}}<span class="tx__cp">{{.}}</span>{{end}}
         {{if .Parts}}
         <ul class="tx__parts" aria-label="Các phần đã tách">
-          {{range .Parts}}<li><span>{{or .Name "Chưa phân loại"}}</span> <span class="num">{{if gt .Amount 0}}+{{end}}{{vnd .Amount}}</span></li>{{end}}
+          {{range .Parts}}<li><span>{{or .Name "Chưa phân loại"}}{{with .Note}} <span class="tx__part-note">{{.}}</span>{{end}}</span> <span class="num">{{if gt .Amount 0}}+{{end}}{{vnd .Amount}}</span></li>{{end}}
           {{/* The rest stays in the category picked beside the row. */}}
           <li class="muted"><span>Còn lại</span> <span class="num">{{if gt $row.Rest 0}}+{{end}}{{vnd $row.Rest}}</span></li>
         </ul>
@@ -90,6 +90,8 @@
                 </select>
                 <label class="sr-only" for="part-amt-{{$row.ID}}-{{$i}}">Số tiền của phần tách</label>
                 <input id="part-amt-{{$row.ID}}-{{$i}}" name="part-amount" inputmode="numeric" autocomplete="off" placeholder="Số tiền" value="{{$p.Input}}">
+                <label class="sr-only" for="part-note-{{$row.ID}}-{{$i}}">Ghi chú của phần tách</label>
+                <input id="part-note-{{$row.ID}}-{{$i}}" class="split__note" name="part-note" maxlength="255" autocomplete="off" placeholder="Ghi chú (không bắt buộc)" value="{{$p.Note}}">
               </div>
               {{end}}
             </div>

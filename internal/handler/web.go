@@ -271,6 +271,7 @@ type partRow struct {
 	Code, Name string // "" when the category was deleted, or on a blank row
 	Amount     int64  // signed like the transaction; 0 on a blank row
 	Input      string // the amount as the popup's field shows it: 1.000.000
+	Note       string // the part's note; "" when it has none
 }
 
 // notice is the banner at the top of the page.
@@ -501,7 +502,8 @@ func (h *WebHandler) SplitRow(c *gin.Context) {
 	// Bỏ tách sends clear=1: the split goes, whatever the rows still hold.
 	parts := []service.SplitInput{}
 	if c.PostForm("clear") != "1" {
-		parts, err = splitParts(c.PostFormArray("part-category"), c.PostFormArray("part-amount"))
+		parts, err = splitParts(c.PostFormArray("part-category"), c.PostFormArray("part-amount"),
+			c.PostFormArray("part-note"))
 		if err != nil {
 			fail(err)
 			return
@@ -514,19 +516,24 @@ func (h *WebHandler) SplitRow(c *gin.Context) {
 	redirectTo(c, pageTransactions, month, "split", filter)
 }
 
-// splitParts pairs the category and amount fields of the split popup, row by
-// row. A row with both empty is skipped; a row with only one of them is
-// errSplitRow, so nothing the user typed is dropped silently. Amounts are
-// read like the add form ("1.000.000", "1000000 VND") and sent positive: the
-// service gives them the sign of the transaction.
-func splitParts(codes, amounts []string) ([]service.SplitInput, error) {
-	if len(codes) != len(amounts) {
+// splitParts pairs the category, amount and note fields of the split popup,
+// row by row. A row with all three empty is skipped; a row missing the
+// category or the amount is errSplitRow, so nothing the user typed is dropped
+// silently. A missing note field reads as an empty note; the service trims
+// and checks it. Amounts are read like the add form ("1.000.000", "1000000
+// VND") and sent positive: the service gives them the sign of the transaction.
+func splitParts(codes, amounts, notes []string) ([]service.SplitInput, error) {
+	if len(codes) != len(amounts) || len(notes) > len(codes) {
 		return nil, errSplitRow
 	}
 	parts := []service.SplitInput{}
 	for i := range codes {
 		code, text := strings.TrimSpace(codes[i]), strings.TrimSpace(amounts[i])
-		if code == "" && text == "" {
+		note := ""
+		if i < len(notes) {
+			note = notes[i]
+		}
+		if code == "" && text == "" && strings.TrimSpace(note) == "" {
 			continue
 		}
 		if code == "" || text == "" {
@@ -536,7 +543,7 @@ func splitParts(codes, amounts []string) ([]service.SplitInput, error) {
 		if err != nil {
 			return nil, errSplitAmount
 		}
-		parts = append(parts, service.SplitInput{CategoryCode: code, Amount: amount})
+		parts = append(parts, service.SplitInput{CategoryCode: code, Amount: amount, Note: note})
 	}
 	return parts, nil
 }
@@ -799,6 +806,9 @@ func newTxRow(tx service.Transaction, byID map[int64]service.Category) txRow {
 	}
 	for _, s := range tx.Splits {
 		part := partRow{Amount: s.Amount, Input: groupVND(absVND(s.Amount))}
+		if s.Note != nil {
+			part.Note = *s.Note
+		}
 		if s.CategoryID != nil {
 			cat := byID[*s.CategoryID]
 			part.Code, part.Name = cat.Code, cat.Name

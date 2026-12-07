@@ -67,9 +67,10 @@ curl -H "$AUTH" -X PATCH localhost:8080/transactions/1/category -H "Content-Type
   -d '{"category":"food"}'
 
 # Split one transfer: 1,000,000 of it was a debt repayment, the rest keeps its
-# category. Amounts are positive; [] removes the split.
+# category. Amounts are positive; each part may carry an optional note; []
+# removes the split.
 curl -H "$AUTH" -X PUT localhost:8080/transactions/1/splits -H "Content-Type: application/json" \
-  -d '{"splits":[{"category":"debt","amount":1000000}]}'
+  -d '{"splits":[{"category":"debt","amount":1000000,"note":"tra no thang 11"}]}'
 
 # Import a statement (.csv or .xlsx). Bad lines are reported, good ones imported,
 # re-importing the same file skips rows already there.

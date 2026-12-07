@@ -56,7 +56,11 @@ func (f fakeTxService) Split(_ context.Context, id int64, parts []service.SplitI
 	debt := int64(11)
 	tx := service.Transaction{ID: id, Amount: -3_000_000}
 	for _, p := range parts {
-		tx.Splits = append(tx.Splits, service.Split{CategoryID: &debt, Amount: -p.Amount})
+		s := service.Split{CategoryID: &debt, Amount: -p.Amount}
+		if p.Note != "" {
+			s.Note = &p.Note
+		}
+		tx.Splits = append(tx.Splits, s)
 	}
 	return tx, nil
 }
@@ -108,7 +112,7 @@ func TestTransactionHandler(t *testing.T) {
 			body: `{"category":"move"}`, wantStatus: http.StatusBadRequest},
 		{name: "split ok", method: http.MethodPut, path: "/transactions/7/splits",
 			body:       `{"splits":[{"category":"debt","amount":1000000}]}`,
-			wantStatus: http.StatusOK, wantBody: `"splits":[{"category_id":11,"amount":-1000000}]`},
+			wantStatus: http.StatusOK, wantBody: `"splits":[{"category_id":11,"amount":-1000000,"note":null}]`},
 		{name: "split cleared gives []", method: http.MethodPut, path: "/transactions/7/splits",
 			body: `{"splits":[]}`, wantStatus: http.StatusOK, wantBody: `"splits":[]`},
 		{name: "split invalid", svcErr: service.ErrInvalidSplit, method: http.MethodPut, path: "/transactions/7/splits",
@@ -148,7 +152,7 @@ func TestSplitSendsParts(t *testing.T) {
 	r := newTestRouter(fakeTxService{parts: &got})
 	w := httptest.NewRecorder()
 	req := httptest.NewRequest(http.MethodPut, "/transactions/7/splits",
-		strings.NewReader(`{"splits":[{"category":"debt","amount":1000000},{"category":"shop","amount":250000}]}`))
+		strings.NewReader(`{"splits":[{"category":"debt","amount":1000000,"note":"tra no thang 11"},{"category":"shop","amount":250000}]}`))
 	req.Header.Set("Content-Type", "application/json")
 
 	r.ServeHTTP(w, req)
@@ -156,9 +160,15 @@ func TestSplitSendsParts(t *testing.T) {
 	if w.Code != http.StatusOK {
 		t.Fatalf("status = %d, want 200; body %s", w.Code, w.Body)
 	}
-	want := []service.SplitInput{{CategoryCode: "debt", Amount: 1_000_000}, {CategoryCode: "shop", Amount: 250_000}}
+	want := []service.SplitInput{
+		{CategoryCode: "debt", Amount: 1_000_000, Note: "tra no thang 11"},
+		{CategoryCode: "shop", Amount: 250_000},
+	}
 	if len(got) != len(want) || got[0] != want[0] || got[1] != want[1] {
 		t.Errorf("service got %v, want %v", got, want)
+	}
+	if body := w.Body.String(); !strings.Contains(body, `"note":"tra no thang 11"`) || !strings.Contains(body, `"note":null`) {
+		t.Errorf("body %s, want each part's note (null when empty)", body)
 	}
 }
 

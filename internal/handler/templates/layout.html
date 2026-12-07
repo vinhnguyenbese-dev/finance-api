@@ -328,6 +328,7 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
    the row's own category. */
 .tx__parts { list-style: none; margin: var(--s-1) 0 0; padding: 0; display: grid; gap: 2px; font-size: 14px; }
 .tx__parts li { display: flex; justify-content: space-between; gap: var(--s-3); max-width: 320px; }
+.tx__part-note { color: var(--p-muted); overflow-wrap: anywhere; }
 /* Split popup: one row per part, category then amount. Bỏ tách sits apart
    on the left, away from Lưu. */
 .split { width: min(480px, calc(100vw - 32px)); }
@@ -335,6 +336,8 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .split__row { display: grid; grid-template-columns: minmax(0, 1fr) 140px; gap: var(--s-2); }
 .split__row select, .split__row input { height: 40px; font-size: 15px; padding: 0 var(--s-2); }
 .split__row input { text-align: right; font-family: var(--font-mono); }
+.split__row .split__note { grid-column: 1 / -1; text-align: left; font-family: inherit; }
+.split__row + .split__row { padding-top: var(--s-2); border-top: 1px solid var(--line); }
 .split__clear { margin-right: auto; color: var(--p-error); }
 /* The "Lưu tất cả" bar stays on screen while the table scrolls. */
 .tx-bar { position: sticky; top: 0; z-index: 3; display: flex; align-items: center; justify-content: flex-end; gap: var(--s-4); padding: var(--s-3) var(--s-4); background: var(--p-panel); border-bottom: 1px solid var(--line); border-radius: var(--r-lg) var(--r-lg) 0 0; }

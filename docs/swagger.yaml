@@ -158,6 +158,10 @@ definitions:
         description: category code
         example: debt
         type: string
+      note:
+        description: optional, at most 255 characters
+        example: tra no thang 11
+        type: string
     type: object
   handler.splitRequest:
     properties:
@@ -176,6 +180,9 @@ definitions:
         type: integer
       category_id:
         type: integer
+      note:
+        example: tra no thang 11
+        type: string
     type: object
   handler.tokenResponse:
     properties:

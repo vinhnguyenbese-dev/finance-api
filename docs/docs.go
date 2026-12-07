@@ -858,6 +858,11 @@ const docTemplate = `{
                     "description": "category code",
                     "type": "string",
                     "example": "debt"
+                },
+                "note": {
+                    "description": "optional, at most 255 characters",
+                    "type": "string",
+                    "example": "tra no thang 11"
                 }
             }
         },
@@ -883,6 +888,10 @@ const docTemplate = `{
                 },
                 "category_id": {
                     "type": "integer"
+                },
+                "note": {
+                    "type": "string",
+                    "example": "tra no thang 11"
                 }
             }
         },

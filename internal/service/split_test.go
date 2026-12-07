@@ -3,6 +3,7 @@ package service
 import (
 	"context"
 	"errors"
+	"strings"
 	"testing"
 )
 
@@ -110,20 +111,20 @@ func TestSplit_Rejects(t *testing.T) {
 		parts   []SplitInput
 		want    error
 	}{
-		{"zero part", false, []SplitInput{{"debt", 0}}, ErrInvalidSplit},
-		{"negative part", false, []SplitInput{{"debt", -5}}, ErrInvalidSplit},
-		{"parts equal the amount", false, []SplitInput{{"debt", 1_000_000}, {"shop", 2_000_000}}, ErrInvalidSplit},
-		{"parts above the amount", false, []SplitInput{{"debt", 3_500_000}}, ErrInvalidSplit},
+		{"zero part", false, []SplitInput{{CategoryCode: "debt", Amount: 0}}, ErrInvalidSplit},
+		{"negative part", false, []SplitInput{{CategoryCode: "debt", Amount: -5}}, ErrInvalidSplit},
+		{"parts equal the amount", false, []SplitInput{{CategoryCode: "debt", Amount: 1_000_000}, {CategoryCode: "shop", Amount: 2_000_000}}, ErrInvalidSplit},
+		{"parts above the amount", false, []SplitInput{{CategoryCode: "debt", Amount: 3_500_000}}, ErrInvalidSplit},
 		{"six parts", false, six, ErrInvalidSplit},
-		{"unknown category", false, []SplitInput{{"nope", 1000}}, ErrUnknownCategory},
-		{"missing transaction", true, []SplitInput{{"debt", 1000}}, ErrNotFound},
+		{"unknown category", false, []SplitInput{{CategoryCode: "nope", Amount: 1000}}, ErrUnknownCategory},
+		{"missing transaction", true, []SplitInput{{CategoryCode: "debt", Amount: 1000}}, ErrNotFound},
 	}
 	for _, tt := range tests {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := newSplitRepo()
 			s := newTestService(repo, nil)
 			tx := addTx(t, s, -3_000_000, "move")
-			if _, err := s.Split(context.Background(), tx.ID, []SplitInput{{"shop", 500_000}}); err != nil {
+			if _, err := s.Split(context.Background(), tx.ID, []SplitInput{{CategoryCode: "shop", Amount: 500_000}}); err != nil {
 				t.Fatalf("first split: %v", err)
 			}
 
@@ -148,10 +149,10 @@ func TestSplit_ReplacesOldParts(t *testing.T) {
 	tx := addTx(t, s, -3_000_000, "move")
 	ctx := context.Background()
 
-	if _, err := s.Split(ctx, tx.ID, []SplitInput{{"debt", 1_000_000}}); err != nil {
+	if _, err := s.Split(ctx, tx.ID, []SplitInput{{CategoryCode: "debt", Amount: 1_000_000}}); err != nil {
 		t.Fatalf("first split: %v", err)
 	}
-	got, err := s.Split(ctx, tx.ID, []SplitInput{{"shop", 500_000}})
+	got, err := s.Split(ctx, tx.ID, []SplitInput{{CategoryCode: "shop", Amount: 500_000}})
 	if err != nil {
 		t.Fatalf("second split: %v", err)
 	}
@@ -170,7 +171,7 @@ func TestSplit_EmptyClears(t *testing.T) {
 	tx := addTx(t, s, -3_000_000, "move")
 	ctx := context.Background()
 
-	if _, err := s.Split(ctx, tx.ID, []SplitInput{{"debt", 1_000_000}}); err != nil {
+	if _, err := s.Split(ctx, tx.ID, []SplitInput{{CategoryCode: "debt", Amount: 1_000_000}}); err != nil {
 		t.Fatalf("split: %v", err)
 	}
 	got, err := s.Split(ctx, tx.ID, nil)
@@ -187,7 +188,7 @@ func TestSplit_LearnsNoRule(t *testing.T) {
 	s := newTestService(repo, nil)
 	tx := addTx(t, s, -3_000_000, "move")
 
-	got, err := s.Split(context.Background(), tx.ID, []SplitInput{{"debt", 1_000_000}})
+	got, err := s.Split(context.Background(), tx.ID, []SplitInput{{CategoryCode: "debt", Amount: 1_000_000}})
 	if err != nil {
 		t.Fatalf("Split: %v", err)
 	}
@@ -205,7 +206,7 @@ func TestListByMonth_AttachesSplits(t *testing.T) {
 	split := addTx(t, s, -3_000_000, "move")
 	plain := addTx(t, s, -45_000, "food")
 	ctx := context.Background()
-	if _, err := s.Split(ctx, split.ID, []SplitInput{{"debt", 1_000_000}}); err != nil {
+	if _, err := s.Split(ctx, split.ID, []SplitInput{{CategoryCode: "debt", Amount: 1_000_000}}); err != nil {
 		t.Fatalf("split: %v", err)
 	}
 
@@ -225,5 +226,45 @@ func TestListByMonth_AttachesSplits(t *testing.T) {
 				t.Errorf("plain tx parts = %v, want nil", tx.Splits)
 			}
 		}
+	}
+}
+
+// Each part keeps its own note, trimmed; a blank note is stored as none.
+func TestSplit_StoresNotes(t *testing.T) {
+	repo := newSplitRepo()
+	s := newTestService(repo, nil)
+	tx := addTx(t, s, -3_000_000, "move")
+
+	got, err := s.Split(context.Background(), tx.ID, []SplitInput{
+		{CategoryCode: "debt", Amount: 1_000_000, Note: "  trả mẹ đợt 1 "},
+		{CategoryCode: "shop", Amount: 500_000, Note: "   "},
+	})
+	if err != nil {
+		t.Fatalf("Split: %v", err)
+	}
+	if len(got.Splits) != 2 {
+		t.Fatalf("got %d splits, want 2", len(got.Splits))
+	}
+	if n := got.Splits[0].Note; n == nil || *n != "trả mẹ đợt 1" {
+		t.Errorf("first note = %v, want \"trả mẹ đợt 1\"", n)
+	}
+	if n := got.Splits[1].Note; n != nil {
+		t.Errorf("blank note = %q, want none", *n)
+	}
+}
+
+// A note longer than MaxNoteLength characters is refused and nothing changes.
+func TestSplit_RejectsLongNote(t *testing.T) {
+	repo := newSplitRepo()
+	s := newTestService(repo, nil)
+	tx := addTx(t, s, -3_000_000, "move")
+
+	long := strings.Repeat("ă", MaxNoteLength+1)
+	_, err := s.Split(context.Background(), tx.ID, []SplitInput{{CategoryCode: "debt", Amount: 1000, Note: long}})
+	if !errors.Is(err, ErrInvalidNote) {
+		t.Errorf("err = %v, want ErrInvalidNote", err)
+	}
+	if len(repo.splits) != 0 {
+		t.Errorf("stored %d splits, want none", len(repo.splits))
 	}
 }

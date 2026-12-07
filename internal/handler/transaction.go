@@ -68,8 +68,9 @@ type transactionResponse struct {
 }
 
 type splitResponse struct {
-	CategoryID *int64 `json:"category_id"`
-	Amount     int64  `json:"amount" example:"-1000000"` // VND, same sign as the transaction
+	CategoryID *int64  `json:"category_id"`
+	Amount     int64   `json:"amount" example:"-1000000"` // VND, same sign as the transaction
+	Note       *string `json:"note" example:"tra no thang 11"`
 }
 
 type splitRequest struct {
@@ -78,8 +79,9 @@ type splitRequest struct {
 }
 
 type splitPart struct {
-	Category string `json:"category" example:"debt"`  // category code
-	Amount   int64  `json:"amount" example:"1000000"` // VND, positive; takes the sign of the transaction
+	Category string `json:"category" example:"debt"`        // category code
+	Amount   int64  `json:"amount" example:"1000000"`       // VND, positive; takes the sign of the transaction
+	Note     string `json:"note" example:"tra no thang 11"` // optional, at most 255 characters
 }
 
 type categoryResponse struct {
@@ -223,7 +225,7 @@ func (h *TransactionHandler) Split(c *gin.Context) {
 
 	parts := make([]service.SplitInput, 0, len(req.Splits))
 	for _, p := range req.Splits {
-		parts = append(parts, service.SplitInput{CategoryCode: p.Category, Amount: p.Amount})
+		parts = append(parts, service.SplitInput{CategoryCode: p.Category, Amount: p.Amount, Note: p.Note})
 	}
 	tx, err := h.svc.Split(c.Request.Context(), id, parts)
 	if err != nil {
@@ -275,7 +277,7 @@ func toTransactionResponse(tx service.Transaction) transactionResponse {
 func toSplitResponses(splits []service.Split) []splitResponse {
 	out := make([]splitResponse, 0, len(splits))
 	for _, s := range splits {
-		out = append(out, splitResponse{CategoryID: s.CategoryID, Amount: s.Amount})
+		out = append(out, splitResponse{CategoryID: s.CategoryID, Amount: s.Amount, Note: s.Note})
 	}
 	return out
 }

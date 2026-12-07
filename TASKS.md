@@ -374,6 +374,7 @@ Bước phân loại thứ tư từng làm ở đây đã được gỡ ở T27.
 - Đăng nhập JWT: một tài khoản (`go run ./cmd/create-user`), access token 15 phút (HS256) và refresh token 30 ngày lưu dạng SHA-256, đổi mới mỗi lần refresh, dùng lại token cũ thì thu hồi mọi phiên. API nhận `Authorization: Bearer`, trang `/ui` dùng cookie HttpOnly và có trang đăng nhập (migration 000009). *(Đã làm ở T32.)*
 - Nhóm 50/30/20 theo cách dùng thật: Chuyển tiền (gửi gia đình) là thiết yếu, thêm danh mục Ăn ngoài (tag `fdo`, mong muốn), phần 20% gồm đầu tư và trả nợ. Seed ghi nhóm cho mọi danh mục, để máy mới cài cũng có nhóm (migration 000010, 000011). *(Đã làm ở T34.)*
 - Tách một giao dịch thành nhiều phần, mỗi phần một danh mục (ví dụ chuyển 3tr cho mẹ: 2tr gửi hằng tháng, 1tr trả nợ). Phần tách lưu ở `transaction_splits`, phần còn lại giữ danh mục của giao dịch; các báo cáo đọc view `transaction_lines`. Nút Tách trên trang Giao dịch và `PUT /transactions/{id}/splits` (migration 000012). *(Đã làm ở T35.)*
+- Mỗi phần tách có ghi chú riêng (không bắt buộc, tối đa 255 ký tự): ô Ghi chú trong popup Tách, hiện cạnh tên danh mục trong danh sách phần tách, trường `note` trong `PUT /transactions/{id}/splits` (migration 000013).
 
 ## Không làm trước 7/12 (giai đoạn 2)
 
