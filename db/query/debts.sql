@@ -95,3 +95,26 @@ LEFT JOIN (
 WHERE x.portion - COALESCE(u.used, 0) > 0
 ORDER BY t.occurred_at DESC, t.id DESC
 LIMIT ?;
+
+-- name: ListBorrowTransactions :many
+-- Các khoản tiền vay nhận về chưa gắn với đợt vay nào, mới nhất trước: giao
+-- dịch có phần thuộc danh mục Nợ là tiền vào (số dương). Form ghi khoản vay
+-- dùng để gắn đợt vay với giao dịch đó.
+SELECT
+    t.id,
+    t.occurred_at,
+    t.description,
+    t.counterparty,
+    CAST(x.received AS SIGNED) AS received
+FROM (
+    SELECT l.transaction_id, SUM(l.amount) AS received
+    FROM transaction_lines l
+    JOIN categories c ON c.id = l.category_id
+    WHERE c.code = 'debt'
+    GROUP BY l.transaction_id
+    HAVING SUM(l.amount) > 0
+) x
+JOIN transactions t ON t.id = x.transaction_id
+WHERE NOT EXISTS (SELECT 1 FROM debts d WHERE d.transaction_id = t.id)
+ORDER BY t.occurred_at DESC, t.id DESC
+LIMIT ?;

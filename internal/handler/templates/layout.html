@@ -306,6 +306,23 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 /* Payment form: each transaction that can pay is a radio card showing its
    whole description, in a list that scrolls when it grows long. */
 .via { display: grid; gap: var(--s-2); max-height: 420px; overflow-y: auto; padding-right: var(--s-1); }
+/* The dropdown around it: closed, a field showing the choice on one line;
+   open, the list drops below it over the rest of the form. */
+/* min-width 0 all the way down: a grid item is as wide as its nowrap line
+   otherwise, and the closed picker would push out of the form. */
+.field:has(> .picker) { grid-template-columns: minmax(0, 1fr); }
+.picker { position: relative; min-width: 0; }
+.picker summary {
+  display: flex; align-items: center; gap: var(--s-3); height: var(--field-h); padding: 0 var(--s-3);
+  background: var(--p-bg); border: 1px solid var(--line-strong); border-radius: var(--r-sm); cursor: pointer; list-style: none;
+  min-width: 0; overflow: hidden;
+}
+.picker summary::-webkit-details-marker { display: none; }
+.picker summary::after { content: ""; flex: none; margin-left: auto; width: 8px; height: 8px; border: solid currentColor; border-width: 0 2px 2px 0; transform: rotate(45deg) translateY(-2px); }
+.picker[open] summary::after { transform: rotate(-135deg) translateY(-2px); }
+.picker summary:hover { border-color: var(--p-ink); }
+.picker__val { display: none; min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.picker .via { position: absolute; z-index: 5; left: 0; right: 0; top: calc(100% + 4px); padding: var(--s-2); background: var(--p-panel); border: 1px solid var(--line-strong); border-radius: var(--r-sm); box-shadow: 0 24px 48px -24px rgba(0, 0, 0, .8); }
 .via__opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); align-items: start; padding: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-sm); cursor: pointer; transition: border-color .15s, background-color .15s; }
 .via__opt:hover { border-color: var(--p-ink); }
 .via__opt:has(input:checked) { border-color: var(--p-action); background: var(--p-raise); }

@@ -23,6 +23,7 @@ type fakeDebtRepo struct {
 	failWith     error
 	payable      []repository.ListPayableTransactionsRow
 	payableLimit int32
+	borrow       []repository.ListBorrowTransactionsRow
 }
 
 func (f *fakeDebtRepo) CreateDebt(_ context.Context, arg repository.CreateDebtParams) (sql.Result, error) {
@@ -381,11 +382,57 @@ func TestDebtServicePayableTransactions(t *testing.T) {
 	if repo.payableLimit != maxPayableTransactions {
 		t.Errorf("limit = %d, want %d", repo.payableLimit, maxPayableTransactions)
 	}
-	if len(got) != 2 || got[0].ID != 13 || got[0].Unused != 100_000 || got[0].Counterparty != "NGUYEN THI A" {
+	if len(got) != 2 || got[0].ID != 13 || got[0].Amount != 100_000 || got[0].Counterparty != "NGUYEN THI A" {
 		t.Fatalf("got %+v, want transaction 13 first with 100000 unused", got)
 	}
 	if got[1].Counterparty != "" || !got[1].OccurredAt.Equal(date("2026-11-02")) {
 		t.Errorf("second = %+v, want no counterparty and its date kept", got[1])
+	}
+}
+
+func (f *fakeDebtRepo) ListBorrowTransactions(_ context.Context, limit int32) ([]repository.ListBorrowTransactionsRow, error) {
+	f.payableLimit = limit
+	return f.borrow, f.failWith
+}
+
+func TestDebtServiceBorrowTransactions(t *testing.T) {
+	repo := &fakeDebtRepo{borrow: []repository.ListBorrowTransactionsRow{
+		{ID: 11, OccurredAt: date("2026-11-01"), Description: "Ba chuyen", Counterparty: sql.NullString{String: "NGUYEN VAN BA", Valid: true}, Received: 500_000},
+	}}
+	got, err := newTestDebtService(repo).BorrowTransactions(context.Background())
+	if err != nil {
+		t.Fatalf("BorrowTransactions: %v", err)
+	}
+	if repo.payableLimit != maxPayableTransactions {
+		t.Errorf("limit = %d, want %d", repo.payableLimit, maxPayableTransactions)
+	}
+	if len(got) != 1 || got[0].ID != 11 || got[0].Amount != 500_000 || got[0].Counterparty != "NGUYEN VAN BA" {
+		t.Fatalf("got %+v, want transaction 11 with 500000 received", got)
+	}
+}
+
+// A loan tied to the transfer it came in with is dated by that transfer.
+func TestDebtServiceCreateDebtFromTransaction(t *testing.T) {
+	repo := debtsOfBa()
+	s := newTestDebtService(repo)
+	tx := int64(11)
+	id, err := s.CreateDebt(context.Background(), CreateDebtInput{Lender: "Ba", Principal: 500_000, BorrowedOn: date("2027-01-01"), TransactionID: &tx})
+	if err != nil {
+		t.Fatalf("CreateDebt: %v", err)
+	}
+	d := repo.debts[id-1]
+	if !d.TransactionID.Valid || d.TransactionID.Int64 != 11 || !d.BorrowedOn.Equal(date("2026-11-01")) {
+		t.Errorf("stored %+v, want transaction 11 and its date 2026-11-01", d)
+	}
+
+	// Without a date it still works: the transaction gives it.
+	if _, err := s.CreateDebt(context.Background(), CreateDebtInput{Lender: "Ba", Principal: 1, TransactionID: &tx}); err != nil {
+		t.Errorf("CreateDebt without a date: %v", err)
+	}
+
+	unknown := int64(99)
+	if _, err := s.CreateDebt(context.Background(), CreateDebtInput{Lender: "Ba", Principal: 1, TransactionID: &unknown}); !errors.Is(err, ErrNotFound) {
+		t.Errorf("unknown transaction: error = %v, want ErrNotFound", err)
 	}
 }
 

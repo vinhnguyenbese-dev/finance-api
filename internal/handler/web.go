@@ -227,12 +227,13 @@ type pageData struct {
 	Login loginForm
 
 	// Debts
-	Lenders   []service.LenderDebts
-	DebtTotal int64      // still owed over every loan
-	OpenDebts []debtPick // loans still owed, oldest first: the payment form's choices
-	Payable   []service.PayableTransaction
-	DebtForm  debtForm
-	PayForm   payForm
+	Lenders      []service.LenderDebts
+	DebtTotal    int64      // still owed over every loan
+	OpenDebts    []debtPick // loans still owed, oldest first: the payment form's choices
+	PayPicker    txPicker   // the payment form's transactions
+	BorrowPicker txPicker   // the loan form's transactions
+	DebtForm     debtForm
+	PayForm      payForm
 
 	badFilter bool // Filter named no category: answered with 400
 }

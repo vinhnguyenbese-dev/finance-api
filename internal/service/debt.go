@@ -27,6 +27,7 @@ type DebtRepo interface {
 	CreateDebtPayment(ctx context.Context, arg repository.CreateDebtPaymentParams) error
 	ListDebtBalances(ctx context.Context) ([]repository.ListDebtBalancesRow, error)
 	ListPayableTransactions(ctx context.Context, limit int32) ([]repository.ListPayableTransactionsRow, error)
+	ListBorrowTransactions(ctx context.Context, limit int32) ([]repository.ListBorrowTransactionsRow, error)
 }
 
 // DebtTxFunc runs fn inside one database transaction.
@@ -47,9 +48,9 @@ func NewDebtService(repo DebtRepo, inTx DebtTxFunc) *DebtService {
 type CreateDebtInput struct {
 	Lender        string
 	Principal     int64
-	BorrowedOn    time.Time
-	Note          *string // optional
-	TransactionID *int64  // optional; the transfer the money came in with
+	BorrowedOn    time.Time // ignored with TransactionID: the transfer's date is used
+	Note          *string   // optional
+	TransactionID *int64    // optional; the transfer the money came in with
 }
 
 // Debt is one loan with what has been paid back so far.
@@ -71,12 +72,23 @@ type LenderDebts struct {
 	Debts     []Debt
 }
 
-// CreateDebt validates in, stores it and returns the new debt's id.
+// CreateDebt validates in, stores it and returns the new debt's id. A loan
+// tied to a transaction is dated by it.
 func (s *DebtService) CreateDebt(ctx context.Context, in CreateDebtInput) (int64, error) {
 	lender := strings.TrimSpace(in.Lender)
 	if lender == "" || utf8.RuneCountInString(lender) > maxLenderLength ||
-		in.Principal <= 0 || in.BorrowedOn.IsZero() {
+		in.Principal <= 0 || (in.BorrowedOn.IsZero() && in.TransactionID == nil) {
 		return 0, ErrInvalidDebt
+	}
+	if in.TransactionID != nil {
+		day, err := s.repo.GetTransactionDateForUpdate(ctx, *in.TransactionID)
+		if errors.Is(err, sql.ErrNoRows) {
+			return 0, ErrNotFound
+		}
+		if err != nil {
+			return 0, fmt.Errorf("get transaction %d: %w", *in.TransactionID, err)
+		}
+		in.BorrowedOn = day
 	}
 	arg := repository.CreateDebtParams{Lender: lender, Principal: in.Principal, BorrowedOn: in.BorrowedOn}
 	if in.Note != nil {
@@ -217,28 +229,45 @@ func (s *DebtService) Balances(ctx context.Context) ([]LenderDebts, error) {
 // newest ones are the ones a payment is recorded for.
 const maxPayableTransactions = 50
 
-// PayableTransaction is a transaction with part of its debt category not yet
-// linked to any loan, so it can still pay one back.
-type PayableTransaction struct {
+// DebtTransaction is a transaction in the debt category that a form can tie
+// to a loan: a transfer that can still pay one back, or money received as one.
+type DebtTransaction struct {
 	ID           int64
 	OccurredAt   time.Time
 	Description  string
 	Counterparty string // "" when the bank gave none
-	Unused       int64  // positive VND still free to link
+	Amount       int64  // positive VND: still free to pay with, or received as a loan
 }
 
 // PayableTransactions lists the newest transactions that can still pay back
 // a loan, with how much of each is free.
-func (s *DebtService) PayableTransactions(ctx context.Context) ([]PayableTransaction, error) {
+func (s *DebtService) PayableTransactions(ctx context.Context) ([]DebtTransaction, error) {
 	rows, err := s.repo.ListPayableTransactions(ctx, maxPayableTransactions)
 	if err != nil {
 		return nil, fmt.Errorf("list payable transactions: %w", err)
 	}
-	out := make([]PayableTransaction, 0, len(rows))
+	out := make([]DebtTransaction, 0, len(rows))
 	for _, r := range rows {
-		out = append(out, PayableTransaction{
+		out = append(out, DebtTransaction{
 			ID: r.ID, OccurredAt: r.OccurredAt, Description: r.Description,
-			Counterparty: r.Counterparty.String, Unused: r.Unused,
+			Counterparty: r.Counterparty.String, Amount: r.Unused,
+		})
+	}
+	return out, nil
+}
+
+// BorrowTransactions lists the newest money received in the debt category
+// that no loan is tied to yet: what a new loan can be recorded from.
+func (s *DebtService) BorrowTransactions(ctx context.Context) ([]DebtTransaction, error) {
+	rows, err := s.repo.ListBorrowTransactions(ctx, maxPayableTransactions)
+	if err != nil {
+		return nil, fmt.Errorf("list borrow transactions: %w", err)
+	}
+	out := make([]DebtTransaction, 0, len(rows))
+	for _, r := range rows {
+		out = append(out, DebtTransaction{
+			ID: r.ID, OccurredAt: r.OccurredAt, Description: r.Description,
+			Counterparty: r.Counterparty.String, Amount: r.Received,
 		})
 	}
 	return out, nil

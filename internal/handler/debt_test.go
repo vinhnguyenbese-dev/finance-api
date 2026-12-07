@@ -63,10 +63,16 @@ func (f *webDebts) Balances(context.Context) ([]service.LenderDebts, error) {
 	}, nil
 }
 
-func (f *webDebts) PayableTransactions(context.Context) ([]service.PayableTransaction, error) {
-	return []service.PayableTransaction{
-		{ID: 10, OccurredAt: day("2026-11-20"), Description: "CK tra Ba", Counterparty: "NGUYEN VAN BA", Unused: 300_000},
-		{ID: 11, OccurredAt: day("2026-11-02"), Description: "<b>tra no</b> MBVCB.16954327379.6313BFTVGLFN85RE.NGUYEN HOANG BAO VINH chuyen tien", Unused: 50_000},
+func (f *webDebts) PayableTransactions(context.Context) ([]service.DebtTransaction, error) {
+	return []service.DebtTransaction{
+		{ID: 10, OccurredAt: day("2026-11-20"), Description: "CK tra Ba", Counterparty: "NGUYEN VAN BA", Amount: 300_000},
+		{ID: 11, OccurredAt: day("2026-11-02"), Description: "<b>tra no</b> MBVCB.16954327379.6313BFTVGLFN85RE.NGUYEN HOANG BAO VINH chuyen tien", Amount: 50_000},
+	}, nil
+}
+
+func (f *webDebts) BorrowTransactions(context.Context) ([]service.DebtTransaction, error) {
+	return []service.DebtTransaction{
+		{ID: 21, OccurredAt: day("2026-11-01"), Description: "NGUYEN VAN BA chuyen tien cho con", Counterparty: "NGUYEN VAN BA", Amount: 500_000},
 	}, nil
 }
 
@@ -108,8 +114,12 @@ func TestWebDebtsPage(t *testing.T) {
 		`name="transaction_id" value="10" checked`,           // the newest transfer is picked
 		`name="transaction_id" value="manual"`,               // or paid by hand
 		"6313BFTVGLFN85RE.NGUYEN HOANG BAO VINH chuyen tien", // the whole description, not cut
-		"&lt;b&gt;tra no&lt;/b&gt;",                          // descriptions are escaped
-		`action="/ui/debts"`, `action="/ui/debts/pay"`,       // both forms
+		`<details class="picker" id="pay-picker">`,           // the transfers fold into a dropdown
+		`<details class="picker" id="borrow-picker">`,
+		`name="transaction_id" value="none" checked`,   // a new loan is tied to nothing by default
+		`name="transaction_id" value="21"`,             // money Ba sent can be picked
+		"&lt;b&gt;tra no&lt;/b&gt;",                    // descriptions are escaped
+		`action="/ui/debts"`, `action="/ui/debts/pay"`, // both forms
 	} {
 		if !strings.Contains(body, want) {
 			t.Errorf("page lacks %q", want)
@@ -136,10 +146,13 @@ func TestWebCreateDebt(t *testing.T) {
 		err        error
 		wantStatus int
 		wantBody   string
+		wantTx     int64 // the transaction the loan is tied to; 0 = none
 	}{
 		{name: "valid", form: valid, wantStatus: http.StatusSeeOther},
+		{name: "from a transaction, no date needed", form: with("transaction_id", "21"), wantStatus: http.StatusSeeOther, wantTx: 21},
 		{name: "amount not a number", form: with("principal", "năm trăm"), wantStatus: http.StatusBadRequest, wantBody: "Nhập số tiền bằng đồng"},
 		{name: "no date", form: with("borrowed_on", ""), wantStatus: http.StatusBadRequest, wantBody: "Hãy chọn ngày vay"},
+		{name: "unknown transaction", form: with("transaction_id", "21"), err: service.ErrNotFound, wantStatus: http.StatusNotFound, wantBody: "Không tìm thấy"},
 		{name: "service rejects", form: valid, err: service.ErrInvalidDebt, wantStatus: http.StatusBadRequest, wantBody: "Hãy nhập người cho vay"},
 	}
 	for _, tt := range tests {
@@ -157,6 +170,9 @@ func TestWebCreateDebt(t *testing.T) {
 				in := d.created
 				if in == nil || in.Lender != "Mẹ" || in.Principal != 500_000 || !in.BorrowedOn.Equal(day("2026-12-01")) || in.Note == nil || *in.Note != "học phí" {
 					t.Errorf("created %+v, want Mẹ, 500000 on 2026-12-01 with the note", in)
+				}
+				if got := in.TransactionID; (got == nil) != (tt.wantTx == 0) || (got != nil && *got != tt.wantTx) {
+					t.Errorf("tied to transaction %v, want %d", got, tt.wantTx)
 				}
 				return
 			}

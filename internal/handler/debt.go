@@ -17,21 +17,42 @@ type DebtService interface {
 	CreateDebt(ctx context.Context, in service.CreateDebtInput) (int64, error)
 	Pay(ctx context.Context, in service.PayInput) error
 	Balances(ctx context.Context) ([]service.LenderDebts, error)
-	PayableTransactions(ctx context.Context) ([]service.PayableTransaction, error)
+	PayableTransactions(ctx context.Context) ([]service.DebtTransaction, error)
+	BorrowTransactions(ctx context.Context) ([]service.DebtTransaction, error)
 }
 
 // debtForm holds what was typed in the new-loan form, so a mistake does not lose it.
 type debtForm struct {
 	Lender     string
 	Principal  string
-	BorrowedOn string // YYYY-MM-DD
+	BorrowedOn string // YYYY-MM-DD; not needed when tied to a transaction
 	Note       string
-	Errors     map[string]string // field name -> what to fix
+	// TransactionID is the money received as this loan; 0: not tied to any.
+	TransactionID int64
+	Errors        map[string]string // field name -> what to fix
 }
 
 // payManual is the payment form's choice for a repayment made by hand, not
-// through a transaction in the book.
-const payManual = "manual"
+// through a transaction in the book; borrowNone the loan form's choice for a
+// loan not tied to a transaction.
+const (
+	payManual  = "manual"
+	borrowNone = "none"
+)
+
+// txPicker is a dropdown of transactions as radio buttons inside <details>:
+// closed it shows the one picked, open it lists each with its whole
+// description. No JavaScript: CSS :has() shows the picked one's line.
+type txPicker struct {
+	Key        string // pay or borrow: the element ids
+	Label      string
+	NoneValue  string // the radio value of "no transaction"
+	NoneTitle  string
+	NoneHint   string
+	AmountWord string // before each amount: "còn" or "nhận"
+	Options    []service.DebtTransaction
+	Selected   int64 // 0: no transaction
+}
 
 // payForm holds what was picked in the payment form.
 type payForm struct {
@@ -68,8 +89,13 @@ func (h *WebHandler) CreateDebt(c *gin.Context) {
 	}
 	month := h.formMonth(c)
 
+	if via := c.PostForm("transaction_id"); via != borrowNone {
+		form.TransactionID, _ = strconv.ParseInt(via, 10, 64)
+	}
+	// A loan tied to a transaction takes its date; only a loan without one
+	// needs the date field.
 	borrowed, err := time.Parse(dateLayout, form.BorrowedOn)
-	if err != nil {
+	if err != nil && form.TransactionID <= 0 {
 		form.Errors["borrowed_on"] = "Hãy chọn ngày vay."
 	}
 	// The statement parser already reads "500.000", "500,000" or "500000 VND".
@@ -85,6 +111,9 @@ func (h *WebHandler) CreateDebt(c *gin.Context) {
 	in := service.CreateDebtInput{Lender: form.Lender, Principal: principal, BorrowedOn: borrowed}
 	if form.Note != "" {
 		in.Note = &form.Note
+	}
+	if form.TransactionID > 0 {
+		in.TransactionID = &form.TransactionID
 	}
 	if _, err := h.debts.CreateDebt(c.Request.Context(), in); err != nil {
 		status, msg := webError(c, err)
@@ -176,13 +205,28 @@ func (h *WebHandler) loadDebts(ctx context.Context, data *pageData) error {
 		data.OpenDebts[picked].Selected = true
 	}
 
-	data.Payable, err = h.debts.PayableTransactions(ctx)
+	payable, err := h.debts.PayableTransactions(ctx)
 	if err != nil {
 		return err
 	}
 	// A fresh form goes through the newest transfer that can still pay.
-	if !data.PayForm.Sent && len(data.Payable) > 0 {
-		data.PayForm.TransactionID = data.Payable[0].ID
+	if !data.PayForm.Sent && len(payable) > 0 {
+		data.PayForm.TransactionID = payable[0].ID
+	}
+	data.PayPicker = txPicker{
+		Key: "pay", Label: "Trả qua", NoneValue: payManual,
+		NoneTitle: "Trả tay", NoneHint: "Tiền mặt, hoặc chuyển từ tài khoản khác. Dùng ngày trả bên dưới.",
+		AmountWord: "còn", Options: payable, Selected: data.PayForm.TransactionID,
+	}
+
+	borrow, err := h.debts.BorrowTransactions(ctx)
+	if err != nil {
+		return err
+	}
+	data.BorrowPicker = txPicker{
+		Key: "borrow", Label: "Tiền vay nhận về", NoneValue: borrowNone,
+		NoneTitle: "Không gắn giao dịch", NoneHint: "Tiền mặt, hoặc khoản nhận không có trong sổ. Dùng ngày vay bên dưới.",
+		AmountWord: "nhận", Options: borrow, Selected: data.DebtForm.TransactionID,
 	}
 	return nil
 }

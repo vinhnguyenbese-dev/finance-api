@@ -60,27 +60,7 @@
             {{range $.OpenDebts}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Lender}}, {{date .BorrowedOn}}: còn {{vnd .Remaining}}</option>{{end}}
           </select>
         </div>
-        <fieldset class="field">
-          <legend>Trả qua</legend>
-          <p class="hint">Giao dịch đã xếp vào danh mục Nợ (hoặc có phần tách sang Nợ), mới nhất trước. Trả bằng tiền mặt hay từ tài khoản không có trong sổ thì chọn trả tay.</p>
-          {{$tx := .TransactionID}}
-          <div class="via">
-            <label class="via__opt">
-              <input type="radio" name="transaction_id" value="manual"{{if eq $tx 0}} checked{{end}}>
-              <span class="via__text"><b>Trả tay</b><span class="muted">Tiền mặt, hoặc chuyển từ tài khoản khác. Dùng ngày trả bên dưới.</span></span>
-            </label>
-            {{range $.Payable}}
-            <label class="via__opt">
-              <input type="radio" name="transaction_id" value="{{.ID}}"{{if eq .ID $tx}} checked{{end}}>
-              <span class="via__text">
-                <span class="via__top"><span>{{date .OccurredAt}}</span><span>còn <span class="num">{{vnd .Unused}}</span></span></span>
-                <span class="via__desc">{{.Description}}</span>
-                {{with .Counterparty}}<span class="muted">{{.}}</span>{{end}}
-              </span>
-            </label>
-            {{end}}
-          </div>
-        </fieldset>
+        {{template "txpicker" $.PayPicker}}
         <div class="pair">
           <div class="field">
             <label for="pay_amount">Số tiền trả (đồng)</label>
@@ -112,10 +92,11 @@
           <label for="lender">Người cho vay</label>
           <input id="lender" name="lender" maxlength="100" autocomplete="off" placeholder="Ví dụ: Ba" value="{{.Lender}}" required>
         </div>
+        {{template "txpicker" $.BorrowPicker}}
         <div class="pair">
           <div class="field">
-            <label for="borrowed_on">Ngày vay</label>
-            <input id="borrowed_on" type="date" name="borrowed_on" value="{{.BorrowedOn}}" required{{with index .Errors "borrowed_on"}} aria-invalid="true" aria-describedby="borrowed_on-error"{{end}}>
+            <label for="borrowed_on">Ngày vay (khi không gắn giao dịch)</label>
+            <input id="borrowed_on" type="date" name="borrowed_on" value="{{.BorrowedOn}}"{{with index .Errors "borrowed_on"}} aria-invalid="true" aria-describedby="borrowed_on-error"{{end}}>
             {{with index .Errors "borrowed_on"}}<p class="field__error" id="borrowed_on-error">{{.}}</p>{{end}}
           </div>
           <div class="field">
@@ -134,4 +115,41 @@
     </section>
   </div>
 </div>
+{{end}}
+
+{{/* A dropdown of transactions without JavaScript: radio buttons inside
+     <details>. Closed, the summary shows only the line of the radio that is
+     checked (the <style> below, one :has() rule per choice); open, each
+     transaction is listed with its whole description. */}}
+{{define "txpicker"}}
+<fieldset class="field">
+  <legend>{{.Label}}</legend>
+  <details class="picker" id="{{.Key}}-picker">
+    <summary>
+      <span class="picker__val" data-for="0">{{.NoneTitle}}</span>
+      {{range .Options}}<span class="picker__val" data-for="{{.ID}}">{{date .OccurredAt}} · {{$.AmountWord}} {{vnd .Amount}} · {{.Description}}</span>{{end}}
+    </summary>
+    <div class="via">
+      <label class="via__opt">
+        <input type="radio" name="transaction_id" value="{{.NoneValue}}"{{if eq .Selected 0}} checked{{end}}>
+        <span class="via__text"><b>{{.NoneTitle}}</b><span class="muted">{{.NoneHint}}</span></span>
+      </label>
+      {{range .Options}}
+      <label class="via__opt">
+        <input type="radio" name="transaction_id" value="{{.ID}}"{{if eq .ID $.Selected}} checked{{end}}>
+        <span class="via__text">
+          <span class="via__top"><span>{{date .OccurredAt}}</span><span>{{$.AmountWord}} <span class="num">{{vnd .Amount}}</span></span></span>
+          <span class="via__desc">{{.Description}}</span>
+          {{with .Counterparty}}<span class="muted">{{.}}</span>{{end}}
+        </span>
+      </label>
+      {{end}}
+    </div>
+  </details>
+  <style>
+    #{{.Key}}-picker:has(input[value="{{.NoneValue}}"]:checked) .picker__val[data-for="0"] { display: block; }
+    {{range .Options}}#{{$.Key}}-picker:has(input[value="{{.ID}}"]:checked) .picker__val[data-for="{{.ID}}"] { display: block; }
+    {{end}}
+  </style>
+</fieldset>
 {{end}}
