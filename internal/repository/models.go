@@ -127,9 +127,11 @@ type Debt struct {
 type DebtPayment struct {
 	ID            int64
 	DebtID        int64
-	TransactionID int64
 	Amount        int64
 	CreatedAt     time.Time
+	TransactionID sql.NullInt64
+	Note          sql.NullString
+	PaidOn        time.Time
 }
 
 type GmailSync struct {

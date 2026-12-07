@@ -80,6 +80,7 @@ func run() error {
 	txService := service.NewTransactionService(queries, inTx(db), categorizer.NewDefaultChain(queries))
 	importService := service.NewImportService(txService)
 	statsService := service.NewStatsService(queries)
+	debtService := service.NewDebtService(queries, debtTx(db))
 	authService := service.NewAuthService(queries, service.AuthConfig{
 		Secret: cfg.Auth.JWTSecret, AccessTTL: cfg.Auth.AccessTTL, RefreshTTL: cfg.Auth.RefreshTTL,
 	})
@@ -96,7 +97,7 @@ func run() error {
 			handler.NewTransactionHandler(txService),
 			handler.NewImportHandler(importService),
 			handler.NewStatsHandler(statsService),
-			handler.NewWebHandler(txService, statsService, importService),
+			handler.NewWebHandler(txService, statsService, importService, debtService),
 			gmailPush, // nil when push is off: no /gmail/push route
 			handler.NewAuthHandler(authService),
 		),
@@ -162,6 +163,13 @@ func inTx(db *sql.DB) service.TxFunc {
 // summaryTx adapts repository.InTx to service.SummaryTxFunc.
 func summaryTx(db *sql.DB) service.SummaryTxFunc {
 	return func(ctx context.Context, fn func(service.SummaryRepo) error) error {
+		return repository.InTx(ctx, db, func(q *repository.Queries) error { return fn(q) })
+	}
+}
+
+// debtTx adapts repository.InTx to service.DebtTxFunc.
+func debtTx(db *sql.DB) service.DebtTxFunc {
+	return func(ctx context.Context, fn func(service.DebtRepo) error) error {
 		return repository.InTx(ctx, db, func(q *repository.Queries) error { return fn(q) })
 	}
 }

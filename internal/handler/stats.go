@@ -43,19 +43,21 @@ type categoryTotalResponse struct {
 }
 
 type incomeShareResponse struct {
-	Group     string  `json:"group" example:"need"` // need, want, save (invest + debt), "" (uncategorized), left
-	Name      string  `json:"name" example:"Thiết yếu"`
-	Amount    int64   `json:"amount" example:"4000000"`   // VND; left is negative when spending exceeds income
-	Percent   float64 `json:"percent" example:"40"`       // share of income
-	Max       float64 `json:"max,omitempty" example:"50"` // 50/30/20 limit: at most
-	Min       float64 `json:"min,omitempty"`              // 50/30/20 target: at least
-	OffTarget bool    `json:"off_target"`
+	Group   string  `json:"group" example:"need"` // need, want, invest, debt, "" (uncategorized), left
+	Name    string  `json:"name" example:"Thiết yếu"`
+	Amount  int64   `json:"amount" example:"4000000"`   // VND; left is negative when spending exceeds income
+	Percent float64 `json:"percent" example:"40"`       // share of income
+	Max     float64 `json:"max,omitempty" example:"50"` // 50/30/20 limit: at most
+	Min     float64 `json:"min,omitempty"`              // 50/30/20 target: at least
+	// MinWithDebt: min counts this line together with the debt line.
+	MinWithDebt bool `json:"min_with_debt,omitempty"`
+	OffTarget   bool `json:"off_target"`
 }
 
 type incomeSplitResponse struct {
 	Month  string                `json:"month" example:"2026-11"`
 	Income int64                 `json:"income" example:"10000000"`
-	Groups []incomeShareResponse `json:"groups"` // need, want, save (invest + debt, at least 20%), uncategorized (when any), left; empty without income
+	Groups []incomeShareResponse `json:"groups"` // need, want, invest (at least 20% together with debt), debt, uncategorized (when any), left; empty without income
 }
 
 // Monthly handles GET /stats/monthly?from=2026-01&to=2026-11 (both months included).
@@ -164,5 +166,5 @@ func (h *StatsHandler) IncomeSplit(c *gin.Context) {
 
 func incomeShare(s service.IncomeShare) incomeShareResponse {
 	return incomeShareResponse{Group: s.Group, Name: s.Name, Amount: s.Amount, Percent: s.Percent,
-		Max: s.Max, Min: s.Min, OffTarget: s.OffTarget}
+		Max: s.Max, Min: s.Min, MinWithDebt: s.MinWithDebt, OffTarget: s.OffTarget}
 }

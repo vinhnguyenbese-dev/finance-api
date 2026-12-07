@@ -74,7 +74,7 @@ definitions:
         example: 4000000
         type: integer
       group:
-        description: need, want, save (invest + debt), "" (uncategorized), left
+        description: need, want, invest, debt, "" (uncategorized), left
         example: need
         type: string
       max:
@@ -84,6 +84,9 @@ definitions:
       min:
         description: '50/30/20 target: at least'
         type: number
+      min_with_debt:
+        description: 'MinWithDebt: min counts this line together with the debt line.'
+        type: boolean
       name:
         example: Thiết yếu
         type: string
@@ -97,7 +100,7 @@ definitions:
   handler.incomeSplitResponse:
     properties:
       groups:
-        description: need, want, save (invest + debt, at least 20%), uncategorized
+        description: need, want, invest (at least 20% together with debt), debt, uncategorized
           (when any), left; empty without income
         items:
           $ref: '#/definitions/handler.incomeShareResponse'

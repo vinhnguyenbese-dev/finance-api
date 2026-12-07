@@ -39,19 +39,28 @@ func (q *Queries) CreateDebt(ctx context.Context, arg CreateDebtParams) (sql.Res
 }
 
 const createDebtPayment = `-- name: CreateDebtPayment :exec
-INSERT INTO debt_payments (debt_id, transaction_id, amount)
-VALUES (?, ?, ?)
+INSERT INTO debt_payments (debt_id, transaction_id, amount, paid_on, note)
+VALUES (?, ?, ?, ?, ?)
 `
 
 type CreateDebtPaymentParams struct {
 	DebtID        int64
-	TransactionID int64
+	TransactionID sql.NullInt64
 	Amount        int64
+	PaidOn        time.Time
+	Note          sql.NullString
 }
 
-// Ghi một lần trả. Service đã kiểm tra số tiền trước khi gọi.
+// Ghi một lần trả. Service đã kiểm tra số tiền trước khi gọi. transaction_id
+// NULL là trả tay.
 func (q *Queries) CreateDebtPayment(ctx context.Context, arg CreateDebtPaymentParams) error {
-	_, err := q.db.ExecContext(ctx, createDebtPayment, arg.DebtID, arg.TransactionID, arg.Amount)
+	_, err := q.db.ExecContext(ctx, createDebtPayment,
+		arg.DebtID,
+		arg.TransactionID,
+		arg.Amount,
+		arg.PaidOn,
+		arg.Note,
+	)
 	return err
 }
 
@@ -97,21 +106,82 @@ func (q *Queries) GetDebtForUpdate(ctx context.Context, id int64) (Debt, error) 
 	return i, err
 }
 
-const getTransactionAmountForUpdate = `-- name: GetTransactionAmountForUpdate :one
-SELECT amount
+const getTransactionDateForUpdate = `-- name: GetTransactionDateForUpdate :one
+SELECT occurred_at
 FROM transactions
 WHERE id = ?
 FOR UPDATE
 `
 
-// Số tiền của một giao dịch, khoá dòng tới hết DB transaction: hai lần trả cùng
+// Ngày của một giao dịch (thành ngày trả), khoá dòng tới hết DB transaction: hai lần trả cùng
 // lúc dùng chung một giao dịch phải chờ nhau. Khoá giao dịch trước, đợt vay
 // sau, cùng một thứ tự ở mọi nơi để không bị deadlock.
-func (q *Queries) GetTransactionAmountForUpdate(ctx context.Context, id int64) (int64, error) {
-	row := q.db.QueryRowContext(ctx, getTransactionAmountForUpdate, id)
-	var amount int64
-	err := row.Scan(&amount)
-	return amount, err
+func (q *Queries) GetTransactionDateForUpdate(ctx context.Context, id int64) (time.Time, error) {
+	row := q.db.QueryRowContext(ctx, getTransactionDateForUpdate, id)
+	var occurred_at time.Time
+	err := row.Scan(&occurred_at)
+	return occurred_at, err
+}
+
+const listBorrowTransactions = `-- name: ListBorrowTransactions :many
+SELECT
+    t.id,
+    t.occurred_at,
+    t.description,
+    t.counterparty,
+    CAST(x.received AS SIGNED) AS received
+FROM (
+    SELECT l.transaction_id, SUM(l.amount) AS received
+    FROM transaction_lines l
+    JOIN categories c ON c.id = l.category_id
+    WHERE c.code = 'debt'
+    GROUP BY l.transaction_id
+    HAVING SUM(l.amount) > 0
+) x
+JOIN transactions t ON t.id = x.transaction_id
+WHERE NOT EXISTS (SELECT 1 FROM debts d WHERE d.transaction_id = t.id)
+ORDER BY t.occurred_at DESC, t.id DESC
+LIMIT ?
+`
+
+type ListBorrowTransactionsRow struct {
+	ID           int64
+	OccurredAt   time.Time
+	Description  string
+	Counterparty sql.NullString
+	Received     int64
+}
+
+// Các khoản tiền vay nhận về chưa gắn với đợt vay nào, mới nhất trước: giao
+// dịch có phần thuộc danh mục Nợ là tiền vào (số dương). Form ghi khoản vay
+// dùng để gắn đợt vay với giao dịch đó.
+func (q *Queries) ListBorrowTransactions(ctx context.Context, limit int32) ([]ListBorrowTransactionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listBorrowTransactions, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListBorrowTransactionsRow{}
+	for rows.Next() {
+		var i ListBorrowTransactionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Description,
+			&i.Counterparty,
+			&i.Received,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
 }
 
 const listDebtBalances = `-- name: ListDebtBalances :many
@@ -173,6 +243,72 @@ func (q *Queries) ListDebtBalances(ctx context.Context) ([]ListDebtBalancesRow, 
 	return items, nil
 }
 
+const listPayableTransactions = `-- name: ListPayableTransactions :many
+SELECT
+    t.id,
+    t.occurred_at,
+    t.description,
+    t.counterparty,
+    CAST(x.portion - COALESCE(u.used, 0) AS SIGNED) AS unused
+FROM (
+    SELECT l.transaction_id, -SUM(l.amount) AS portion
+    FROM transaction_lines l
+    JOIN categories c ON c.id = l.category_id
+    WHERE c.code = 'debt'
+    GROUP BY l.transaction_id
+) x
+JOIN transactions t ON t.id = x.transaction_id
+LEFT JOIN (
+    SELECT transaction_id, SUM(amount) AS used
+    FROM debt_payments
+    GROUP BY transaction_id
+) u ON u.transaction_id = t.id
+WHERE x.portion - COALESCE(u.used, 0) > 0
+ORDER BY t.occurred_at DESC, t.id DESC
+LIMIT ?
+`
+
+type ListPayableTransactionsRow struct {
+	ID           int64
+	OccurredAt   time.Time
+	Description  string
+	Counterparty sql.NullString
+	Unused       int64
+}
+
+// Các giao dịch còn phần Nợ chưa gắn cho đợt vay nào, mới nhất trước: đây là
+// những lần chuyển khoản có thể ghi là trả nợ. Phần Nợ đọc từ view
+// transaction_lines như DebtPortionOfTransaction; khoản thu ra số âm nên không
+// bao giờ lọt vào danh sách.
+func (q *Queries) ListPayableTransactions(ctx context.Context, limit int32) ([]ListPayableTransactionsRow, error) {
+	rows, err := q.db.QueryContext(ctx, listPayableTransactions, limit)
+	if err != nil {
+		return nil, err
+	}
+	defer rows.Close()
+	items := []ListPayableTransactionsRow{}
+	for rows.Next() {
+		var i ListPayableTransactionsRow
+		if err := rows.Scan(
+			&i.ID,
+			&i.OccurredAt,
+			&i.Description,
+			&i.Counterparty,
+			&i.Unused,
+		); err != nil {
+			return nil, err
+		}
+		items = append(items, i)
+	}
+	if err := rows.Close(); err != nil {
+		return nil, err
+	}
+	if err := rows.Err(); err != nil {
+		return nil, err
+	}
+	return items, nil
+}
+
 const sumPaidForDebt = `-- name: SumPaidForDebt :one
 SELECT CAST(COALESCE(SUM(amount), 0) AS SIGNED) AS paid
 FROM debt_payments
@@ -194,7 +330,7 @@ WHERE transaction_id = ?
 `
 
 // Phần của một giao dịch đã gắn cho các đợt vay.
-func (q *Queries) SumPaymentsForTransaction(ctx context.Context, transactionID int64) (int64, error) {
+func (q *Queries) SumPaymentsForTransaction(ctx context.Context, transactionID sql.NullInt64) (int64, error) {
 	row := q.db.QueryRowContext(ctx, sumPaymentsForTransaction, transactionID)
 	var used int64
 	err := row.Scan(&used)

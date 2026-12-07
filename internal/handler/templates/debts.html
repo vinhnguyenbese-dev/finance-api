@@ -1,0 +1,155 @@
+{{define "title"}}Nợ{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <h1>Nợ</h1>
+    <p class="muted">Các khoản đã vay theo từng người, và những lần chuyển khoản đã trả.</p>
+  </div>
+</div>
+
+{{template "notice" .Notice}}
+
+<dl class="stats">
+  <div class="stat"><dt><span class="key key--out" aria-hidden="true"></span>Còn nợ</dt><dd>{{vnd .DebtTotal}}</dd></div>
+  <div class="stat"><dt>Khoản vay chưa trả xong</dt><dd>{{len .OpenDebts}}</dd></div>
+  <div class="stat"><dt>Người cho vay</dt><dd>{{len .Lenders}}</dd></div>
+</dl>
+
+<div class="grid2">
+  <section class="panel" aria-labelledby="lenders-title">
+    <h2 id="lenders-title">Theo người cho vay</h2>
+    {{if .Lenders}}
+    <div class="stack">
+      {{range .Lenders}}
+      <article class="card lender">
+        <header class="lender__head">
+          <h3>{{.Lender}}</h3>
+          <p>{{if .Remaining}}còn nợ <span class="num">{{vnd .Remaining}}</span>{{else}}<span class="muted">Đã trả xong</span>{{end}}</p>
+        </header>
+        <ol class="loans">
+          {{range .Debts}}
+          <li class="loan">
+            <span class="sr-only">Vay {{vnd .Principal}} ngày {{date .BorrowedOn}}, đã trả {{vnd .Paid}}, {{if .Remaining}}còn {{vnd .Remaining}}{{else}}đã trả xong{{end}}.</span>
+            <span class="loan__date" aria-hidden="true">{{date .BorrowedOn}}</span>
+            <span class="num" aria-hidden="true">{{vnd .Principal}}</span>
+            <span class="loan__left" aria-hidden="true">{{if .Remaining}}còn <span class="num">{{vnd .Remaining}}</span>{{else}}Đã trả xong{{end}}</span>
+            <span class="loan__bar" aria-hidden="true"><span style="width: {{share .Paid .Principal}}%"></span></span>
+            <span class="loan__paid muted" aria-hidden="true">đã trả <span class="num">{{vnd .Paid}}</span>{{with .Note}} · {{.}}{{end}}</span>
+          </li>
+          {{end}}
+        </ol>
+      </article>
+      {{end}}
+    </div>
+    {{else}}
+    <p class="empty">Chưa ghi khoản vay nào. Thêm khoản vay đầu tiên ở form bên cạnh.</p>
+    {{end}}
+  </section>
+
+  <div class="stack">
+    <section class="panel" aria-labelledby="pay-title">
+      <h2 id="pay-title">Ghi trả nợ</h2>
+      {{if .OpenDebts}}
+      {{with .PayForm}}
+      <form class="card form" method="post" action="/ui/debts/pay">
+        <input type="hidden" name="month" value="{{$.MonthValue}}">
+        <div class="field">
+          <label for="debt_id">Khoản vay</label>
+          <select id="debt_id" name="debt_id" required>
+            {{range $.OpenDebts}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Lender}}, {{date .BorrowedOn}}: còn {{vnd .Remaining}}</option>{{end}}
+          </select>
+        </div>
+        {{template "txpicker" $.PayPicker}}
+        <div class="pair">
+          <div class="field">
+            <label for="pay_amount">Số tiền trả (đồng)</label>
+            <input id="pay_amount" name="amount" inputmode="numeric" autocomplete="off" value="{{.Amount}}" required>
+          </div>
+          <div class="field">
+            <label for="paid_on">Ngày trả (khi trả tay)</label>
+            <input id="paid_on" type="date" name="paid_on" value="{{.PaidOn}}">
+          </div>
+        </div>
+        <div class="field">
+          <label for="pay_note">Ghi chú (không bắt buộc)</label>
+          <input id="pay_note" name="note" maxlength="255" autocomplete="off" placeholder="Ví dụ: tiền mặt" value="{{.Note}}">
+        </div>
+        <button class="btn btn--primary" type="submit">Ghi trả nợ</button>
+      </form>
+      {{end}}
+      {{else}}
+      <p class="empty">Không còn khoản vay nào cần trả.</p>
+      {{end}}
+    </section>
+
+    <section class="panel" aria-labelledby="debt-title">
+      <h2 id="debt-title">Ghi khoản vay</h2>
+      {{with .DebtForm}}
+      <form class="card form" method="post" action="/ui/debts">
+        <input type="hidden" name="month" value="{{$.MonthValue}}">
+        <div class="field">
+          <label for="lender">Người cho vay</label>
+          <input id="lender" name="lender" maxlength="100" autocomplete="off" placeholder="Ví dụ: Ba" value="{{.Lender}}" required>
+        </div>
+        {{template "txpicker" $.BorrowPicker}}
+        <div class="pair">
+          <div class="field">
+            <label for="borrowed_on">Ngày vay (khi không gắn giao dịch)</label>
+            <input id="borrowed_on" type="date" name="borrowed_on" value="{{.BorrowedOn}}"{{with index .Errors "borrowed_on"}} aria-invalid="true" aria-describedby="borrowed_on-error"{{end}}>
+            {{with index .Errors "borrowed_on"}}<p class="field__error" id="borrowed_on-error">{{.}}</p>{{end}}
+          </div>
+          <div class="field">
+            <label for="principal">Số tiền vay (đồng)</label>
+            <input id="principal" name="principal" inputmode="numeric" autocomplete="off" value="{{.Principal}}" required{{with index .Errors "principal"}} aria-invalid="true" aria-describedby="principal-error"{{end}}>
+            {{with index .Errors "principal"}}<p class="field__error" id="principal-error">{{.}}</p>{{end}}
+          </div>
+        </div>
+        <div class="field">
+          <label for="debt_note">Ghi chú (không bắt buộc)</label>
+          <input id="debt_note" name="note" maxlength="255" autocomplete="off" placeholder="Vay để làm gì" value="{{.Note}}">
+        </div>
+        <button class="btn btn--secondary" type="submit">Ghi khoản vay</button>
+      </form>
+      {{end}}
+    </section>
+  </div>
+</div>
+{{end}}
+
+{{/* A dropdown of transactions without JavaScript: radio buttons inside
+     <details>. Closed, the summary shows only the line of the radio that is
+     checked (the <style> below, one :has() rule per choice); open, each
+     transaction is listed with its whole description. */}}
+{{define "txpicker"}}
+<fieldset class="field">
+  <legend>{{.Label}}</legend>
+  <details class="picker" id="{{.Key}}-picker">
+    <summary>
+      <span class="picker__val" data-for="0">{{.NoneTitle}}</span>
+      {{range .Options}}<span class="picker__val" data-for="{{.ID}}">{{date .OccurredAt}} · {{$.AmountWord}} {{vnd .Amount}} · {{.Description}}</span>{{end}}
+    </summary>
+    <div class="via">
+      <label class="via__opt">
+        <input type="radio" name="transaction_id" value="{{.NoneValue}}"{{if eq .Selected 0}} checked{{end}}>
+        <span class="via__text"><b>{{.NoneTitle}}</b><span class="muted">{{.NoneHint}}</span></span>
+      </label>
+      {{range .Options}}
+      <label class="via__opt">
+        <input type="radio" name="transaction_id" value="{{.ID}}"{{if eq .ID $.Selected}} checked{{end}}>
+        <span class="via__text">
+          <span class="via__top"><span>{{date .OccurredAt}}</span><span>{{$.AmountWord}} <span class="num">{{vnd .Amount}}</span></span></span>
+          <span class="via__desc">{{.Description}}</span>
+          {{with .Counterparty}}<span class="muted">{{.}}</span>{{end}}
+        </span>
+      </label>
+      {{end}}
+    </div>
+  </details>
+  <style>
+    #{{.Key}}-picker:has(input[value="{{.NoneValue}}"]:checked) .picker__val[data-for="0"] { display: block; }
+    {{range .Options}}#{{$.Key}}-picker:has(input[value="{{.ID}}"]:checked) .picker__val[data-for="{{.ID}}"] { display: block; }
+    {{end}}
+  </style>
+</fieldset>
+{{end}}

@@ -6,17 +6,16 @@ import (
 )
 
 // Budget groups of the 50/30/20 rule. The first four are what
-// categories.budget_group stores; the report merges invest and debt into
-// GroupSave: at most 50% of income on needs, at most 30% on wants, and at
-// least 20% saved (the emergency fund, index funds, gold) or used to pay
-// debt. What is left over is shown with no target.
+// categories.budget_group stores: at most 50% of income on needs, at most 30%
+// on wants, and at least 20% saved (the emergency fund, index funds, gold) or
+// used to pay debt. Invest and debt are separate lines of the report, but the
+// 20% target counts them together. What is left over has no target.
 const (
 	GroupNeed   = "need"
 	GroupWant   = "want"
 	GroupInvest = "invest"
 	GroupDebt   = "debt"
 
-	GroupSave = "save" // invest + debt: the "20"
 	GroupLeft = "left" // income not spent
 )
 
@@ -29,19 +28,22 @@ const (
 
 // IncomeShare is how much of a month's income went to one budget group.
 type IncomeShare struct {
-	Group     string // GroupNeed, ..., GroupLeft; "" = no group (uncategorized)
-	Name      string
-	Amount    int64   // VND; only GroupLeft can be negative (spent more than earned)
-	Percent   float64 // share of income, for display only (1 decimal)
-	Max       float64 // 50/30/20 target: at most this percent; 0 = none
-	Min       float64 // 50/30/20 target: at least this percent; 0 = none
-	OffTarget bool    // Percent is above Max or below Min
+	Group   string // GroupNeed, ..., GroupLeft; "" = no group (uncategorized)
+	Name    string
+	Amount  int64   // VND; only GroupLeft can be negative (spent more than earned)
+	Percent float64 // share of income, for display only (1 decimal)
+	Max     float64 // 50/30/20 target: at most this percent; 0 = none
+	Min     float64 // 50/30/20 target: at least this percent; 0 = none
+	// MinWithDebt: Min counts this line together with the debt line (the
+	// "20" of 50/30/20 is saving plus paying debt).
+	MinWithDebt bool
+	OffTarget   bool // Percent is above Max or below Min (with debt when MinWithDebt)
 }
 
 // IncomeSplit is a month's spending by budget group as shares of its income.
 type IncomeSplit struct {
 	Income int64
-	Groups []IncomeShare // need, want, save, uncategorized (only when > 0), left; nil without income
+	Groups []IncomeShare // need, want, invest, debt, uncategorized (only when > 0), left; nil without income
 }
 
 // IncomeSplit returns the spending of the month that contains month per
@@ -98,10 +100,12 @@ func SplitIncome(income int64, spending []CategoryTotal) IncomeSplit {
 	need.Max, need.OffTarget = maxNeedPercent, need.Percent > maxNeedPercent
 	want := share(GroupWant, "Mong muốn", sums[GroupWant])
 	want.Max, want.OffTarget = maxWantPercent, want.Percent > maxWantPercent
-	save := share(GroupSave, "Tiết kiệm, đầu tư, trả nợ", sums[GroupInvest]+sums[GroupDebt])
-	save.Min, save.OffTarget = minSavingPercent, save.Percent < minSavingPercent
+	save := share(GroupInvest, "Tiết kiệm, đầu tư", sums[GroupInvest])
+	debt := share(GroupDebt, "Trả nợ", sums[GroupDebt])
+	save.Min, save.MinWithDebt = minSavingPercent, true
+	save.OffTarget = Percent(sums[GroupInvest]+sums[GroupDebt], income) < minSavingPercent
 
-	split.Groups = []IncomeShare{need, want, save}
+	split.Groups = []IncomeShare{need, want, save, debt}
 	if sums[""] > 0 {
 		split.Groups = append(split.Groups, share("", "Chưa phân loại", sums[""]))
 	}
