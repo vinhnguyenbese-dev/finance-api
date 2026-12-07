@@ -10,6 +10,7 @@ Thay đổi của API, mới nhất trước. Mục có nhãn **Làm vỡ client
 
 ## 2026-12-06
 
+- Thêm `PUT /transactions/{id}/splits`: tách một giao dịch sang tối đa 5 danh mục. Response của giao dịch có thêm trường `splits`. Báo cáo tính phần tách vào đúng danh mục. (#32)
 - Danh mục Chuyển tiền (`transfer`) chuyển sang nhóm `need`. (#31)
 
 ## 2026-12-04
