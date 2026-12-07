@@ -114,6 +114,24 @@ type CategoryRule struct {
 	CreatedAt    time.Time
 }
 
+type Debt struct {
+	ID            int64
+	Lender        string
+	Principal     int64
+	BorrowedOn    time.Time
+	Note          sql.NullString
+	TransactionID sql.NullInt64
+	CreatedAt     time.Time
+}
+
+type DebtPayment struct {
+	ID            int64
+	DebtID        int64
+	TransactionID int64
+	Amount        int64
+	CreatedAt     time.Time
+}
+
 type GmailSync struct {
 	ID           uint8
 	EmailAddress string
