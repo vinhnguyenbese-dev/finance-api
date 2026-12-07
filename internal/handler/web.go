@@ -25,6 +25,7 @@ const (
 	pageOverview     = "overview"     // totals and charts of a month
 	pageTransactions = "transactions" // the month's transactions, by category
 	pageImport       = "import"       // statement upload and the add form
+	pageDebts        = "debts"        // money borrowed, by lender, and its repayments
 	pageLogin        = "login"        // sign in; the only page without the sidebar
 )
 
@@ -34,6 +35,7 @@ var pagePaths = map[string]string{
 	pageOverview:     "/ui",
 	pageTransactions: "/ui/transactions",
 	pageImport:       "/ui/import",
+	pageDebts:        "/ui/debts",
 	pageLogin:        "/ui/login",
 }
 
@@ -57,6 +59,14 @@ func parsePages() map[string]*template.Template {
 		"monthIn":  monthInText,
 		"monShort": func(t time.Time) string { return "T" + strconv.Itoa(int(t.Month())) },
 		"day":      func(t time.Time) string { return t.Format("02/01") },
+		"date":     func(t time.Time) string { return t.Format("02/01/2006") },
+		// share is part as a whole percent of whole, for a bar's width.
+		"share": func(part, whole int64) int64 {
+			if whole <= 0 {
+				return 0
+			}
+			return part * 100 / whole
+		},
 		"pct": func(p float64) string {
 			return strings.Replace(strconv.FormatFloat(p, 'f', 1, 64), ".", ",", 1) + "%"
 		},
@@ -81,12 +91,14 @@ func monthInText(t time.Time) string { return "tháng " + t.Format("1/2006") }
 // doneNotices are the messages shown after a successful form. The redirect
 // URL carries only the key, so nothing the user typed ends up in the URL.
 var doneNotices = map[string]string{
-	"added":     "Đã thêm giao dịch.",
-	"corrected": "Đã lưu danh mục. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ được xếp vào danh mục này.",
-	"saved":     "Đã lưu các dòng đã sửa. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ theo danh mục bạn chọn.",
-	"nochange":  "Không có dòng nào thay đổi để lưu.",
-	"deleted":   "Đã xoá giao dịch.",
-	"split":     "Đã lưu cách tách giao dịch.",
+	"added":      "Đã thêm giao dịch.",
+	"corrected":  "Đã lưu danh mục. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ được xếp vào danh mục này.",
+	"saved":      "Đã lưu các dòng đã sửa. Giao dịch mới từ cùng bên nhận hoặc gửi cũng sẽ theo danh mục bạn chọn.",
+	"nochange":   "Không có dòng nào thay đổi để lưu.",
+	"deleted":    "Đã xoá giao dịch.",
+	"split":      "Đã lưu cách tách giao dịch.",
+	"debt-added": "Đã ghi khoản vay.",
+	"debt-paid":  "Đã ghi khoản trả nợ.",
 }
 
 // msgBadID answers a row form whose transaction id is not a positive integer.
@@ -130,6 +142,14 @@ func webMessage(err error) string {
 		return fmt.Sprintf("Ghi chú dài tối đa %d ký tự.", service.MaxNoteLength)
 	case errors.Is(err, service.ErrInvalidSplit):
 		return fmt.Sprintf("Mỗi phần phải lớn hơn 0, tối đa %d phần, và tổng các phần phải nhỏ hơn số tiền giao dịch.", service.MaxSplits)
+	case errors.Is(err, service.ErrInvalidDebt):
+		return "Hãy nhập người cho vay (tối đa 100 ký tự), số tiền lớn hơn 0 và ngày vay."
+	case errors.Is(err, service.ErrInvalidPayment):
+		return "Số tiền trả phải lớn hơn 0 và không quá số còn nợ của khoản vay."
+	case errors.Is(err, service.ErrNoDebtPart):
+		return "Số tiền trả vượt phần Nợ còn trống của giao dịch này."
+	case errors.Is(err, service.ErrPaymentExists):
+		return "Giao dịch này đã được ghi là trả cho khoản vay này rồi."
 	case errors.Is(err, service.ErrInvalidInput):
 		return "Không đọc được file sao kê. File cần một dòng tiêu đề có ngày, mô tả và số tiền (hoặc ghi nợ, ghi có)."
 	}
@@ -157,12 +177,13 @@ type WebHandler struct {
 	tx    TransactionService
 	stats StatsService
 	imp   ImportService
+	debts DebtService
 	now   func() time.Time // picks the month shown by default; tests pin it
 }
 
 // NewWebHandler returns a WebHandler that calls the given services.
-func NewWebHandler(tx TransactionService, stats StatsService, imp ImportService) *WebHandler {
-	return &WebHandler{tx: tx, stats: stats, imp: imp, now: time.Now}
+func NewWebHandler(tx TransactionService, stats StatsService, imp ImportService, debts DebtService) *WebHandler {
+	return &WebHandler{tx: tx, stats: stats, imp: imp, debts: debts, now: time.Now}
 }
 
 // trendMonths is how many months the income/spending chart shows, ending at
@@ -204,6 +225,14 @@ type pageData struct {
 
 	// Login
 	Login loginForm
+
+	// Debts
+	Lenders   []service.LenderDebts
+	DebtTotal int64      // still owed over every loan
+	OpenDebts []debtPick // loans still owed, oldest first: the payment form's choices
+	Payable   []service.PayableTransaction
+	DebtForm  debtForm
+	PayForm   payForm
 
 	badFilter bool // Filter named no category: answered with 400
 }
@@ -700,6 +729,8 @@ func (h *WebHandler) load(ctx context.Context, page string, month time.Time, dat
 		return h.loadTransactions(ctx, month, data)
 	case pageImport:
 		return h.loadImport(ctx, data)
+	case pageDebts:
+		return h.loadDebts(ctx, data)
 	}
 	return nil
 }
@@ -938,7 +969,7 @@ func newShareRows(split service.IncomeSplit) []shareRow {
 			IncomeShare: s,
 			Width:       min(max(s.Percent, 0), 100),
 			Mark:        max(s.Max, s.Min),
-			Kept:        s.Group == service.GroupSave || s.Group == service.GroupLeft,
+			Kept:        s.Group == service.GroupInvest || s.Group == service.GroupDebt || s.Group == service.GroupLeft,
 		})
 	}
 	return rows

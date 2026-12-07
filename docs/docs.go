@@ -741,7 +741,7 @@ const docTemplate = `{
                     "example": 4000000
                 },
                 "group": {
-                    "description": "need, want, save (invest + debt), \"\" (uncategorized), left",
+                    "description": "need, want, invest, debt, \"\" (uncategorized), left",
                     "type": "string",
                     "example": "need"
                 },
@@ -753,6 +753,10 @@ const docTemplate = `{
                 "min": {
                     "description": "50/30/20 target: at least",
                     "type": "number"
+                },
+                "min_with_debt": {
+                    "description": "MinWithDebt: min counts this line together with the debt line.",
+                    "type": "boolean"
                 },
                 "name": {
                     "type": "string",
@@ -772,7 +776,7 @@ const docTemplate = `{
             "type": "object",
             "properties": {
                 "groups": {
-                    "description": "need, want, save (invest + debt, at least 20%), uncategorized (when any), left; empty without income",
+                    "description": "need, want, invest (at least 20% together with debt), debt, uncategorized (when any), left; empty without income",
                     "type": "array",
                     "items": {
                         "$ref": "#/definitions/handler.incomeShareResponse"

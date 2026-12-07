@@ -19,17 +19,17 @@
 
 {{/* Share of income by 50/30/20 group. Each line carries its full reading
      for screen readers; the visible cells and the bar are hidden from them. */}}
-<section class="panel split" aria-labelledby="share-title">
+<section class="panel income-split" aria-labelledby="share-title">
   <h2 id="share-title">Tỷ lệ trên tổng thu</h2>
   {{with .Shares}}
   <ol class="card shares">
     {{range .}}
     <li class="share{{if .Kept}} share--kept{{end}}">
-      <span class="sr-only">{{.Name}}: {{vnd .Amount}}, {{pct .Percent}} tổng thu{{if .Max}}, tối đa {{pct .Max}}{{end}}{{if .Min}}, tối thiểu {{pct .Min}}{{end}}{{if .OffTarget}}, {{if .Max}}vượt mức{{else}}chưa đạt{{end}}{{end}}</span>
+      <span class="sr-only">{{.Name}}: {{vnd .Amount}}, {{pct .Percent}} tổng thu{{if .Max}}, tối đa {{pct .Max}}{{end}}{{if .Min}}, tối thiểu {{pct .Min}}{{if .MinWithDebt}} cùng trả nợ{{end}}{{end}}{{if .OffTarget}}, {{if .Max}}vượt mức{{else}}chưa đạt{{end}}{{end}}</span>
       <span class="share__name" aria-hidden="true">{{.Name}}</span>
       <span class="num" aria-hidden="true">{{vnd .Amount}}</span>
       <span class="num share__pct" aria-hidden="true">{{pct .Percent}}</span>
-      <span class="share__target" aria-hidden="true">{{if .Max}}tối đa {{pct .Max}}{{else if .Min}}tối thiểu {{pct .Min}}{{end}}{{if .OffTarget}} <b>{{if .Max}}vượt mức{{else}}chưa đạt{{end}}</b>{{end}}</span>
+      <span class="share__target" aria-hidden="true">{{if .Max}}tối đa {{pct .Max}}{{else if .Min}}tối thiểu {{pct .Min}}{{if .MinWithDebt}} cùng trả nợ{{end}}{{end}}{{if .OffTarget}} <b>{{if .Max}}vượt mức{{else}}chưa đạt{{end}}</b>{{end}}</span>
       <span class="share__bar" aria-hidden="true"><span style="width: {{.Width}}%"></span>{{if .Mark}}<i style="left: {{.Mark}}%"></i>{{end}}</span>
     </li>
     {{end}}

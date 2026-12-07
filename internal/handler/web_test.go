@@ -132,7 +132,7 @@ func sampleWebTx() *webTx {
 
 func newWebRouter(tx *webTx, stats webStats) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	h := NewWebHandler(tx, stats, webImport{})
+	h := NewWebHandler(tx, stats, webImport{}, &webDebts{})
 	h.now = func() time.Time { return time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC) }
 	r := gin.New()
 	r.Use(CrossOriginGuard())
@@ -257,7 +257,9 @@ func TestWebHandler(t *testing.T) {
 				`<span class="sr-only">Thiết yếu: 9.000.000` + nbsp + `₫, 60,0% tổng thu, tối đa 50,0%, vượt mức</span>`,
 				`style="width: 60%"`, `style="left: 50%"`, // the bar and the limit tick
 				`<span class="sr-only">Chênh lệch: 6.000.000` + nbsp + `₫, 40,0% tổng thu</span>`,
-				`<span class="sr-only">Tiết kiệm, đầu tư, trả nợ: 0` + nbsp + `₫, 0,0% tổng thu, tối thiểu 20,0%, chưa đạt</span>`,
+				`<span class="sr-only">Tiết kiệm, đầu tư: 0` + nbsp + `₫, 0,0% tổng thu, tối thiểu 20,0% cùng trả nợ, chưa đạt</span>`,
+				`<span class="sr-only">Trả nợ: 0` + nbsp + `₫, 0,0% tổng thu</span>`,
+				"tối thiểu 20,0% cùng trả nợ <b>chưa đạt</b>",
 			},
 		},
 		{

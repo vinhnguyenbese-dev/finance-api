@@ -46,6 +46,9 @@ func newRouter(health *handler.HealthHandler, tx *handler.TransactionHandler, im
 	ui.POST("/transactions/:id/delete", web.DeleteRow)
 	ui.POST("/transactions/:id/split", web.SplitRow)
 	ui.POST("/imports", web.Import)
+	ui.GET("/debts", web.Debts)
+	ui.POST("/debts", web.CreateDebt)
+	ui.POST("/debts/pay", web.PayDebt)
 
 	r.GET("/health", health.Health)
 

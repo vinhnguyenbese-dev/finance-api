@@ -274,7 +274,7 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 /* Share of income (50/30/20): one bar per group against the month's income,
    a tick at the group's limit. Spending in the spending hue, money kept in
    the income hue; an off-target line also says so in words. */
-.split { margin-bottom: var(--s-7); }
+.income-split { margin-bottom: var(--s-7); }
 .shares { padding: var(--s-2) var(--s-3); }
 .shares li + li { border-top: 1px solid var(--line); }
 .share {
@@ -290,6 +290,29 @@ code { font-family: var(--font-mono); font-size: .92em; background: var(--p-rais
 .share--kept .share__bar span { background: var(--series-in); }
 .share__bar i { position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; background: var(--p-ink); opacity: .7; }
 .note { margin-top: var(--s-3); font-size: 13px; }
+
+/* Debts: one card per lender, one line per loan. The bar is what has been
+   paid back, in the income hue, against the loan's amount. */
+.lender { padding: var(--s-4) var(--s-5); }
+.lender__head { display: flex; align-items: baseline; justify-content: space-between; gap: var(--s-4); padding-bottom: var(--s-3); border-bottom: 1px solid var(--line); }
+.lender__head h3 { font-size: 18px; font-weight: 500; overflow-wrap: anywhere; }
+.loans li + li { border-top: 1px solid var(--line); }
+.loan { display: grid; grid-template-columns: 96px auto minmax(0, 1fr); align-items: center; gap: var(--s-2) var(--s-4); padding: var(--s-3) 0; }
+.loan__date { color: var(--p-muted); font-size: 14px; }
+.loan__left { text-align: right; }
+.loan__bar { grid-column: 1 / -1; height: 10px; border-left: 1px solid var(--baseline); background: var(--p-raise); border-radius: 0 4px 4px 0; }
+.loan__bar span { display: block; height: 100%; background: var(--series-in); border-radius: 0 4px 4px 0; }
+.loan__paid { grid-column: 1 / -1; font-size: 13px; overflow-wrap: anywhere; }
+/* Payment form: each transaction that can pay is a radio card showing its
+   whole description, in a list that scrolls when it grows long. */
+.via { display: grid; gap: var(--s-2); max-height: 420px; overflow-y: auto; padding-right: var(--s-1); }
+.via__opt { display: grid; grid-template-columns: auto minmax(0, 1fr); gap: var(--s-3); align-items: start; padding: var(--s-3); border: 1px solid var(--line-strong); border-radius: var(--r-sm); cursor: pointer; transition: border-color .15s, background-color .15s; }
+.via__opt:hover { border-color: var(--p-ink); }
+.via__opt:has(input:checked) { border-color: var(--p-action); background: var(--p-raise); }
+.via__opt input { width: 18px; height: 18px; margin: 2px 0 0; accent-color: var(--p-action); }
+.via__text { display: grid; gap: 2px; font-size: 14px; min-width: 0; }
+.via__top { display: flex; justify-content: space-between; gap: var(--s-3); color: var(--p-muted); }
+.via__desc { overflow-wrap: anywhere; }
 
 /* Transactions: one line per row. Fixed columns, so a long statement
    description is cut with "…" (the full text is in its title) instead of
@@ -471,6 +494,9 @@ input:hover, select:hover { border-color: var(--p-ink); }
       </a>
       <a href="/ui/import?month={{.MonthValue}}"{{if eq .Page "import"}} aria-current="page"{{end}}>
         <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M12 15V3M7 8l5-5 5 5M4 15v4a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2v-4"/></svg>Nhập dữ liệu
+      </a>
+      <a href="/ui/debts?month={{.MonthValue}}"{{if eq .Page "debts"}} aria-current="page"{{end}}>
+        <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><path d="M3 7h18v10H3zM3 11h18M7 15h3"/></svg>Nợ
       </a>
     </nav>
     <div class="side__foot">
