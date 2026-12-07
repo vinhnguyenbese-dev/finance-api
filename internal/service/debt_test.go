@@ -6,20 +6,23 @@ import (
 	"errors"
 	"strings"
 	"testing"
+	"time"
 
 	"github.com/go-sql-driver/mysql"
 	"github.com/vinhnguyenbese-dev/finance-api/internal/repository"
 )
 
-// fakeDebtRepo keeps debts and payments in memory. txAmounts plays the
+// fakeDebtRepo keeps debts and payments in memory. txDates plays the
 // transactions table and debtPortions the debt part that the
 // transaction_lines view would give for each transaction.
 type fakeDebtRepo struct {
 	debts        []repository.Debt
 	payments     []repository.CreateDebtPaymentParams
-	txAmounts    map[int64]int64
+	txDates      map[int64]time.Time
 	debtPortions map[int64]int64
 	failWith     error
+	payable      []repository.ListPayableTransactionsRow
+	payableLimit int32
 }
 
 func (f *fakeDebtRepo) CreateDebt(_ context.Context, arg repository.CreateDebtParams) (sql.Result, error) {
@@ -53,22 +56,22 @@ func (f *fakeDebtRepo) SumPaidForDebt(_ context.Context, debtID int64) (int64, e
 	return paid, nil
 }
 
-func (f *fakeDebtRepo) GetTransactionAmountForUpdate(_ context.Context, id int64) (int64, error) {
-	amount, ok := f.txAmounts[id]
+func (f *fakeDebtRepo) GetTransactionDateForUpdate(_ context.Context, id int64) (time.Time, error) {
+	d, ok := f.txDates[id]
 	if !ok {
-		return 0, sql.ErrNoRows
+		return time.Time{}, sql.ErrNoRows
 	}
-	return amount, nil
+	return d, nil
 }
 
 func (f *fakeDebtRepo) DebtPortionOfTransaction(_ context.Context, transactionID int64) (int64, error) {
 	return f.debtPortions[transactionID], nil
 }
 
-func (f *fakeDebtRepo) SumPaymentsForTransaction(_ context.Context, transactionID int64) (int64, error) {
+func (f *fakeDebtRepo) SumPaymentsForTransaction(_ context.Context, transactionID sql.NullInt64) (int64, error) {
 	var used int64
 	for _, p := range f.payments {
-		if p.TransactionID == transactionID {
+		if p.TransactionID.Valid && p.TransactionID == transactionID {
 			used += p.Amount
 		}
 	}
@@ -80,7 +83,8 @@ func (f *fakeDebtRepo) CreateDebtPayment(_ context.Context, arg repository.Creat
 		return f.failWith
 	}
 	for _, p := range f.payments {
-		if p.DebtID == arg.DebtID && p.TransactionID == arg.TransactionID {
+		// Like MySQL's unique key: NULLs (manual payments) never clash.
+		if p.DebtID == arg.DebtID && p.TransactionID.Valid && p.TransactionID == arg.TransactionID {
 			return &mysql.MySQLError{Number: 1062, Message: "Duplicate entry"}
 		}
 	}
@@ -103,6 +107,14 @@ func (f *fakeDebtRepo) ListDebtBalances(context.Context) ([]repository.ListDebtB
 	return rows, nil
 }
 
+// txRef is a payment's link to transaction id.
+func txRef(id int64) sql.NullInt64 { return sql.NullInt64{Int64: id, Valid: true} }
+
+// linked is a payment through transaction txID.
+func linked(debtID, txID, amount int64) PayInput {
+	return PayInput{DebtID: debtID, TransactionID: &txID, Amount: amount}
+}
+
 func newTestDebtService(repo *fakeDebtRepo) *DebtService {
 	inTx := func(_ context.Context, fn func(DebtRepo) error) error { return fn(repo) }
 	return NewDebtService(repo, inTx)
@@ -121,10 +133,11 @@ func debtsOfBa() *fakeDebtRepo {
 			{ID: 2, Lender: "Ba", Principal: 500_000, BorrowedOn: date("2026-11-01")},
 		},
 		payments: []repository.CreateDebtPaymentParams{
-			{DebtID: 1, TransactionID: 1, Amount: 200_000},
-			{DebtID: 2, TransactionID: 2, Amount: 100_000},
+			{DebtID: 1, TransactionID: txRef(1), Amount: 200_000, PaidOn: date("2026-10-20")},
+			{DebtID: 2, TransactionID: txRef(2), Amount: 100_000, PaidOn: date("2026-11-10")},
 		},
-		txAmounts:    map[int64]int64{1: -250_000, 2: -100_000, 10: -300_000, 11: 500_000, 12: -45_000, 13: -300_000},
+		txDates: map[int64]time.Time{1: date("2026-10-20"), 2: date("2026-11-10"), 10: date("2026-11-20"),
+			11: date("2026-11-01"), 12: date("2026-11-21"), 13: date("2026-11-22")},
 		debtPortions: map[int64]int64{1: 250_000, 2: 100_000, 10: 300_000, 11: -500_000, 12: 0, 13: 100_000},
 	}
 }
@@ -154,7 +167,7 @@ func TestDebtServicePay(t *testing.T) {
 		t.Run(tt.name, func(t *testing.T) {
 			repo := debtsOfBa()
 			s := newTestDebtService(repo)
-			err := s.Pay(context.Background(), tt.debtID, tt.txID, tt.amount)
+			err := s.Pay(context.Background(), linked(tt.debtID, tt.txID, tt.amount))
 			if !errors.Is(err, tt.want) {
 				t.Fatalf("Pay error = %v, want %v", err, tt.want)
 			}
@@ -177,15 +190,84 @@ func TestDebtServicePaySplitsOneTransferAcrossLoans(t *testing.T) {
 	repo := debtsOfBa()
 	s := newTestDebtService(repo)
 	ctx := context.Background()
-	if err := s.Pay(ctx, 1, 10, 100_000); err != nil {
+	if err := s.Pay(ctx, linked(1, 10, 100_000)); err != nil {
 		t.Fatalf("first payment: %v", err)
 	}
-	if err := s.Pay(ctx, 2, 10, 200_000); err != nil {
+	if err := s.Pay(ctx, linked(2, 10, 200_000)); err != nil {
 		t.Fatalf("second payment: %v", err)
 	}
 	repo.debts = append(repo.debts, repository.Debt{ID: 3, Lender: "Mẹ", Principal: 500_000, BorrowedOn: date("2026-11-20")})
-	if err := s.Pay(ctx, 3, 10, 1); !errors.Is(err, ErrNoDebtPart) {
+	if err := s.Pay(ctx, linked(3, 10, 1)); !errors.Is(err, ErrNoDebtPart) {
 		t.Fatalf("third payment error = %v, want ErrNoDebtPart: all 300k of the transfer is used", err)
+	}
+}
+
+// A linked payment is dated by its transaction, whatever date was sent.
+func TestDebtServicePayLinkedTakesTheTransactionDate(t *testing.T) {
+	repo := debtsOfBa()
+	in := linked(1, 10, 100_000)
+	in.PaidOn = date("2027-01-01")
+	if err := newTestDebtService(repo).Pay(context.Background(), in); err != nil {
+		t.Fatalf("Pay: %v", err)
+	}
+	if got := repo.payments[2].PaidOn; !got.Equal(date("2026-11-20")) {
+		t.Errorf("paid on %v, want the transaction's date 2026-11-20", got)
+	}
+}
+
+// Paid by hand (cash, or from an account not in the book): no transaction,
+// so only the loan's balance limits it, and it needs its own date.
+func TestDebtServicePayManual(t *testing.T) {
+	cash, long := "tiền mặt", strings.Repeat("a", MaxNoteLength+1)
+	tests := []struct {
+		name          string
+		in            PayInput
+		want          error
+		wantRemaining int64
+	}{
+		{name: "pays part of a loan", in: PayInput{DebtID: 2, Amount: 150_000, PaidOn: date("2026-12-01"), Note: &cash}, wantRemaining: 250_000},
+		{name: "pays off a loan", in: PayInput{DebtID: 1, Amount: 100_000, PaidOn: date("2026-12-01")}, wantRemaining: 0},
+		{name: "more than still owed", in: PayInput{DebtID: 1, Amount: 100_001, PaidOn: date("2026-12-01")}, want: ErrInvalidPayment},
+		{name: "no date", in: PayInput{DebtID: 1, Amount: 1_000}, want: ErrInvalidDate},
+		{name: "note too long", in: PayInput{DebtID: 1, Amount: 1_000, PaidOn: date("2026-12-01"), Note: &long}, want: ErrInvalidNote},
+		{name: "unknown loan", in: PayInput{DebtID: 99, Amount: 1_000, PaidOn: date("2026-12-01")}, want: ErrNotFound},
+	}
+	for _, tt := range tests {
+		t.Run(tt.name, func(t *testing.T) {
+			repo := debtsOfBa()
+			s := newTestDebtService(repo)
+			err := s.Pay(context.Background(), tt.in)
+			if !errors.Is(err, tt.want) {
+				t.Fatalf("Pay error = %v, want %v", err, tt.want)
+			}
+			if tt.want != nil {
+				if len(repo.payments) != 2 {
+					t.Errorf("payments = %d after a rejected payment, want 2", len(repo.payments))
+				}
+				return
+			}
+			p := repo.payments[2]
+			if p.TransactionID.Valid || !p.PaidOn.Equal(tt.in.PaidOn) || p.Note.Valid != (tt.in.Note != nil) {
+				t.Errorf("stored %+v, want no transaction, the date sent and the note", p)
+			}
+			if d := findDebt(t, s, tt.in.DebtID); d.Remaining != tt.wantRemaining {
+				t.Errorf("remaining = %d, want %d", d.Remaining, tt.wantRemaining)
+			}
+		})
+	}
+}
+
+// Several manual payments on one loan do not clash with each other.
+func TestDebtServicePayManualTwice(t *testing.T) {
+	repo := debtsOfBa()
+	s := newTestDebtService(repo)
+	for i := range 2 {
+		if err := s.Pay(context.Background(), PayInput{DebtID: 2, Amount: 50_000, PaidOn: date("2026-12-01")}); err != nil {
+			t.Fatalf("manual payment %d: %v", i+1, err)
+		}
+	}
+	if d := findDebt(t, s, 2); d.Remaining != 300_000 {
+		t.Errorf("remaining = %d, want 300000", d.Remaining)
 	}
 }
 
@@ -194,7 +276,7 @@ func TestDebtServiceBalances(t *testing.T) {
 	repo.debts = append(repo.debts,
 		repository.Debt{ID: 3, Lender: "Mẹ", Principal: 500_000, BorrowedOn: date("2026-09-15")},
 	)
-	repo.payments = append(repo.payments, repository.CreateDebtPaymentParams{DebtID: 3, TransactionID: 10, Amount: 300_000})
+	repo.payments = append(repo.payments, repository.CreateDebtPaymentParams{DebtID: 3, TransactionID: txRef(10), Amount: 300_000})
 	// The database orders by lender; the fake keeps insertion order, which
 	// is the same here.
 	got, err := newTestDebtService(repo).Balances(context.Background())
@@ -285,4 +367,29 @@ func findDebt(t *testing.T, s *DebtService, id int64) Debt {
 	}
 	t.Fatalf("debt %d not listed", id)
 	return Debt{}
+}
+
+func TestDebtServicePayableTransactions(t *testing.T) {
+	repo := &fakeDebtRepo{payable: []repository.ListPayableTransactionsRow{
+		{ID: 13, OccurredAt: date("2026-11-20"), Description: "CK me", Counterparty: sql.NullString{String: "NGUYEN THI A", Valid: true}, Unused: 100_000},
+		{ID: 10, OccurredAt: date("2026-11-02"), Description: "Tra Ba", Unused: 50_000},
+	}}
+	got, err := newTestDebtService(repo).PayableTransactions(context.Background())
+	if err != nil {
+		t.Fatalf("PayableTransactions: %v", err)
+	}
+	if repo.payableLimit != maxPayableTransactions {
+		t.Errorf("limit = %d, want %d", repo.payableLimit, maxPayableTransactions)
+	}
+	if len(got) != 2 || got[0].ID != 13 || got[0].Unused != 100_000 || got[0].Counterparty != "NGUYEN THI A" {
+		t.Fatalf("got %+v, want transaction 13 first with 100000 unused", got)
+	}
+	if got[1].Counterparty != "" || !got[1].OccurredAt.Equal(date("2026-11-02")) {
+		t.Errorf("second = %+v, want no counterparty and its date kept", got[1])
+	}
+}
+
+func (f *fakeDebtRepo) ListPayableTransactions(_ context.Context, limit int32) ([]repository.ListPayableTransactionsRow, error) {
+	f.payableLimit = limit
+	return f.payable, f.failWith
 }
