@@ -141,6 +141,23 @@ type GmailSync struct {
 	UpdatedAt    time.Time
 }
 
+type InvestmentDeposit struct {
+	ID            int64
+	FundID        int64
+	TransactionID sql.NullInt64
+	Amount        int64
+	DepositedOn   time.Time
+	Note          sql.NullString
+	CreatedAt     time.Time
+}
+
+type InvestmentFund struct {
+	ID        int64
+	Name      string
+	Note      sql.NullString
+	CreatedAt time.Time
+}
+
 type MonthlySummary struct {
 	ID          int64
 	Month       time.Time
