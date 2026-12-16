@@ -1,0 +1,97 @@
+{{define "title"}}Đầu tư{{end}}
+
+{{define "content"}}
+<div class="head">
+  <div>
+    <h1>Đầu tư</h1>
+    <p class="muted">Tiền đã bỏ vào từng nguồn: hụi, quỹ tiết kiệm, quỹ mở, ...</p>
+  </div>
+</div>
+
+{{template "notice" .Notice}}
+
+<dl class="stats">
+  <div class="stat"><dt>Đã bỏ vào</dt><dd>{{vnd .FundTotal}}</dd></div>
+  <div class="stat"><dt>Nguồn</dt><dd>{{len .Funds}}</dd></div>
+</dl>
+
+<div class="grid2">
+  <section class="panel" aria-labelledby="funds-title">
+    <h2 id="funds-title">Theo nguồn</h2>
+    {{if .Funds}}
+    <div class="card funds">
+    <table>
+      <thead>
+        <tr><th scope="col">Nguồn</th><th scope="col">Ghi chú</th><th scope="col" class="r">Đã bỏ vào</th></tr>
+      </thead>
+      <tbody>
+        {{range .Funds}}
+        <tr><td>{{.Name}}</td><td class="muted">{{with .Note}}{{.}}{{end}}</td><td class="num">{{vnd .Deposited}}</td></tr>
+        {{end}}
+      </tbody>
+      <tfoot>
+        <tr><th scope="row" colspan="2">Tổng</th><td class="num">{{vnd .FundTotal}}</td></tr>
+      </tfoot>
+    </table>
+    </div>
+    {{else}}
+    <p class="empty">Chưa có nguồn nào. Tạo nguồn đầu tiên ở form bên cạnh.</p>
+    {{end}}
+  </section>
+
+  <div class="stack">
+    <section class="panel" aria-labelledby="deposit-title">
+      <h2 id="deposit-title">Ghi khoản nạp</h2>
+      {{if .Funds}}
+      {{with .DepositForm}}
+      <form class="card form" method="post" action="/ui/investments/deposit">
+        <input type="hidden" name="month" value="{{$.MonthValue}}">
+        <div class="field">
+          <label for="fund_id">Nguồn</label>
+          <select id="fund_id" name="fund_id" required>
+            {{range $.Funds}}<option value="{{.ID}}"{{if .Selected}} selected{{end}}>{{.Name}}</option>{{end}}
+          </select>
+        </div>
+        {{template "txpicker" $.DepositPicker}}
+        <div class="pair">
+          <div class="field">
+            <label for="deposit_amount">Số tiền nạp (đồng)</label>
+            <input id="deposit_amount" name="amount" inputmode="numeric" autocomplete="off" value="{{.Amount}}" required>
+          </div>
+          <div class="field">
+            <label for="deposited_on">Ngày nạp (khi ghi tay)</label>
+            <input id="deposited_on" type="date" name="deposited_on" value="{{.DepositedOn}}">
+          </div>
+        </div>
+        <div class="field">
+          <label for="deposit_note">Ghi chú (không bắt buộc)</label>
+          <input id="deposit_note" name="note" maxlength="255" autocomplete="off" placeholder="Ví dụ: đóng hụi tháng 12" value="{{.Note}}">
+        </div>
+        <button class="btn btn--primary" type="submit">Ghi khoản nạp</button>
+      </form>
+      {{end}}
+      {{else}}
+      <p class="empty">Tạo nguồn trước, rồi ghi các khoản đã nạp vào nguồn đó.</p>
+      {{end}}
+    </section>
+
+    <section class="panel" aria-labelledby="fund-title">
+      <h2 id="fund-title">Tạo nguồn</h2>
+      {{with .FundForm}}
+      <form class="card form" method="post" action="/ui/investments">
+        <input type="hidden" name="month" value="{{$.MonthValue}}">
+        <div class="field">
+          <label for="fund_name">Tên nguồn</label>
+          <input id="fund_name" name="name" maxlength="100" autocomplete="off" placeholder="Ví dụ: Quỹ mở VN30" value="{{.Name}}" required>
+        </div>
+        <div class="field">
+          <label for="fund_note">Ghi chú (không bắt buộc)</label>
+          <input id="fund_note" name="note" maxlength="255" autocomplete="off" value="{{.Note}}">
+        </div>
+        <button class="btn btn--secondary" type="submit">Tạo nguồn</button>
+      </form>
+      {{end}}
+    </section>
+  </div>
+</div>
+{{end}}

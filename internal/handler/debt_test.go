@@ -63,15 +63,15 @@ func (f *webDebts) Balances(context.Context) ([]service.LenderDebts, error) {
 	}, nil
 }
 
-func (f *webDebts) PayableTransactions(context.Context) ([]service.DebtTransaction, error) {
-	return []service.DebtTransaction{
+func (f *webDebts) PayableTransactions(context.Context) ([]service.TransactionChoice, error) {
+	return []service.TransactionChoice{
 		{ID: 10, OccurredAt: day("2026-11-20"), Description: "CK tra Ba", Counterparty: "NGUYEN VAN BA", Amount: 300_000},
 		{ID: 11, OccurredAt: day("2026-11-02"), Description: "<b>tra no</b> MBVCB.16954327379.6313BFTVGLFN85RE.NGUYEN HOANG BAO VINH chuyen tien", Amount: 50_000},
 	}, nil
 }
 
-func (f *webDebts) BorrowTransactions(context.Context) ([]service.DebtTransaction, error) {
-	return []service.DebtTransaction{
+func (f *webDebts) BorrowTransactions(context.Context) ([]service.TransactionChoice, error) {
+	return []service.TransactionChoice{
 		{ID: 21, OccurredAt: day("2026-11-01"), Description: "NGUYEN VAN BA chuyen tien cho con", Counterparty: "NGUYEN VAN BA", Amount: 500_000},
 	}, nil
 }
@@ -86,7 +86,7 @@ func day(s string) time.Time {
 
 func newDebtRouter(d *webDebts) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	h := NewWebHandler(sampleWebTx(), webStats{}, webImport{}, d)
+	h := NewWebHandler(sampleWebTx(), webStats{}, webImport{}, d, &webInvest{})
 	h.now = func() time.Time { return time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC) }
 	r := gin.New()
 	r.GET("/ui/debts", h.Debts)

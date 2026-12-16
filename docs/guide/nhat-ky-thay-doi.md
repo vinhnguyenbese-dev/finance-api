@@ -2,6 +2,10 @@
 
 Thay đổi của API, mới nhất trước. Mục có nhãn **Làm vỡ client** cần client sửa theo. Số trong ngoặc là pull request.
 
+## 2026-12-16
+
+- Trang `/ui/investments`: tạo nguồn đầu tư, ghi khoản nạp gắn giao dịch Đầu tư hoặc ghi tay, xem tổng đã bỏ vào từng nguồn. Chưa có endpoint JSON. Không đổi API hiện có.
+
 ## 2026-12-07
 
 - **Làm vỡ client.** `GET /stats/income-split`: bỏ nhóm `save`. Thay bằng hai nhóm `invest` (Tiết kiệm, đầu tư) và `debt` (Trả nợ). Nhóm `invest` có trường mới `min_with_debt: true`: mục tiêu 20% được so với tổng `invest` + `debt`. Client đang đọc `group == "save"` cần cộng hai nhóm mới. (#37)

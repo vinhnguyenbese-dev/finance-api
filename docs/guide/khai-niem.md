@@ -119,6 +119,17 @@ Sổ nợ ghi các khoản bạn vay và các lần trả. Sổ nợ hiện ch�
   - hoặc ghi tay, kèm ngày trả, khi tiền trả không đi qua tài khoản ngân hàng.
 - Một giao dịch có thể trả cho nhiều khoản vay, miễn tổng không vượt phần Nợ của nó; nhưng không gắn hai lần vào cùng một khoản vay.
 
+## Nguồn đầu tư
+
+Nguồn đầu tư cho biết tiền thuộc danh mục Đầu tư (tag `invt`) đã được bỏ vào đâu: hụi, quỹ tiết kiệm khẩn cấp, quỹ mở, ... Hiện chỉ có trên trang web `/ui/investments`, chưa có endpoint JSON.
+
+- **Nguồn** có tên và ghi chú. Tên không trùng, không phân biệt hoa thường.
+- **Khoản nạp** cộng vào một nguồn. Khoản nạp có thể:
+  - gắn với một giao dịch chi có phần thuộc danh mục Đầu tư, dùng không quá phần chưa ghi của giao dịch đó, ngày nạp lấy theo ngày giao dịch;
+  - hoặc ghi tay, kèm ngày nạp.
+- Một giao dịch có thể chia cho nhiều nguồn, miễn tổng không vượt phần Đầu tư của nó; nhưng không ghi hai lần vào cùng một nguồn.
+- Trang chỉ cộng số đã bỏ vào. Rút tiền, số dư hiện tại và lời lỗ không được theo dõi. Xoá giao dịch thì khoản nạp gắn với nó cũng mất.
+
 ## Quy tắc 50/30/20
 
 `GET /stats/income-split` chia chi tiêu của một tháng theo phần trăm thu nhập, theo quy tắc 50/30/20:

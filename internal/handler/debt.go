@@ -17,8 +17,8 @@ type DebtService interface {
 	CreateDebt(ctx context.Context, in service.CreateDebtInput) (int64, error)
 	Pay(ctx context.Context, in service.PayInput) error
 	Balances(ctx context.Context) ([]service.LenderDebts, error)
-	PayableTransactions(ctx context.Context) ([]service.DebtTransaction, error)
-	BorrowTransactions(ctx context.Context) ([]service.DebtTransaction, error)
+	PayableTransactions(ctx context.Context) ([]service.TransactionChoice, error)
+	BorrowTransactions(ctx context.Context) ([]service.TransactionChoice, error)
 }
 
 // debtForm holds what was typed in the new-loan form, so a mistake does not lose it.
@@ -50,7 +50,7 @@ type txPicker struct {
 	NoneTitle  string
 	NoneHint   string
 	AmountWord string // before each amount: "còn" or "nhận"
-	Options    []service.DebtTransaction
+	Options    []service.TransactionChoice
 	Selected   int64 // 0: no transaction
 }
 
