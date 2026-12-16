@@ -33,6 +33,7 @@ flowchart LR
 | `category_rules` | Luật đã học: bên gửi hoặc nhận → danh mục |
 | `monthly_summaries` | Tổng thu, chi theo tháng, do job dựng lại |
 | `debts`, `debt_payments` | Sổ nợ: khoản vay và các lần trả |
+| `investment_funds`, `investment_deposits` | Nguồn đầu tư và các khoản nạp |
 | `users`, `refresh_tokens` | Tài khoản và refresh token (lưu hash) |
 | `gmail_sync` | `historyId` của lần đồng bộ Gmail gần nhất |
 
@@ -54,7 +55,7 @@ flowchart LR
 
 **Một lần chuyển, nhiều mục đích.** 3.000.000 gửi cho người thân có thể là 2.000.000 phụ giúp hằng tháng (thiết yếu) và 1.000.000 trả nợ. Các phần nằm trong `transaction_splits`; giao dịch giữ nguyên số tiền, mã tham chiếu và danh mục (danh mục đó giữ phần còn lại). Báo cáo đọc view `transaction_lines`, nên mỗi phần được tính vào đúng danh mục, và nhập lại sao kê vẫn tìm thấy dòng gốc. Tách không tạo luật học.
 
-**Sổ nợ gắn với giao dịch, nhưng không bắt buộc.** Lần trả gắn giao dịch khoá dòng giao dịch trước, rồi dòng khoản vay, để hai request song song không cùng dùng một phần tiền. Lần trả ghi tay có `transaction_id` NULL; MySQL coi các NULL là khác nhau trong khoá UNIQUE, nên một khoản vay nhận được nhiều lần trả tay.
+**Sổ nợ gắn với giao dịch, nhưng không bắt buộc.** Lần trả gắn giao dịch khoá dòng giao dịch trước, rồi dòng khoản vay, để hai request song song không cùng dùng một phần tiền. Lần trả ghi tay có `transaction_id` NULL; MySQL coi các NULL là khác nhau trong khoá UNIQUE, nên một khoản vay nhận được nhiều lần trả tay. Nguồn đầu tư dùng cùng cách: khoản nạp khoá giao dịch rồi tới nguồn, theo cùng thứ tự, và dropdown giao dịch dùng chung với trang Nợ.
 
 **Nhập sao kê không bao giờ hỏng vì một dòng.** Importer tự tìm dòng tiêu đề, nhận cột số tiền có dấu hoặc cặp ghi nợ / ghi có, bỏ BOM UTF-8 của Excel, và báo lỗi theo từng dòng. CSV và XLSX dùng chung bộ đọc dòng. Khi file không có cột bên gửi hoặc nhận (file xuất của Vietcombank), bên kia của giao dịch được đọc từ câu của ngân hàng `CT tu <tài khoản> <người gửi> toi <tài khoản> <người nhận> tai <ngân hàng>`, để luật đã học (theo bên gửi hoặc nhận) vẫn dùng được.
 

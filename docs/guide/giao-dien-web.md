@@ -35,6 +35,15 @@ Trang duy nhất làm việc với [sổ nợ](khai-niem.md#sổ-nợ).
 - **Ghi trả nợ**: chọn khoản vay, số tiền, rồi chọn giao dịch trả trong dropdown. Dropdown chỉ liệt kê giao dịch còn phần Nợ chưa gắn, mới nhất trước, tối đa 50. Chọn **Trả tay** khi trả bằng tiền mặt hoặc từ tài khoản khác, khi đó cần nhập ngày trả.
 - **Ghi khoản vay**: người cho vay, số tiền, ghi chú, và giao dịch nhận tiền vay trong dropdown (giao dịch có phần Nợ, tiền vào, chưa gắn với khoản vay nào). Chọn **Không gắn giao dịch** thì cần nhập ngày vay.
 
+## Đầu tư (`/ui/investments`)
+
+Trang duy nhất làm việc với [nguồn đầu tư](khai-niem.md#nguồn-đầu-tư).
+
+- **Ô số liệu**: tổng đã bỏ vào mọi nguồn, số nguồn.
+- **Theo nguồn**: bảng tên nguồn, ghi chú, số đã bỏ vào, và dòng Tổng.
+- **Ghi khoản nạp**: chọn nguồn, rồi chọn giao dịch trong dropdown. Dropdown chỉ liệt kê giao dịch còn phần Đầu tư chưa ghi vào nguồn nào, mới nhất trước, tối đa 50. Chọn **Ghi tay** cho tiền đã bỏ vào trước khi dùng sổ hoặc tiền mặt, khi đó cần nhập ngày nạp. Chưa có nguồn nào thì form này ẩn.
+- **Tạo nguồn**: tên (tối đa 100 ký tự, không trùng, không phân biệt hoa thường) và ghi chú.
+
 ## Bảo mật của các trang
 
 - Form `POST` đến từ một trang web khác bị từ chối (403), dựa trên header `Sec-Fetch-Site` và `Origin`.
