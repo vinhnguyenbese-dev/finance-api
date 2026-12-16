@@ -86,7 +86,7 @@ func day(s string) time.Time {
 
 func newDebtRouter(d *webDebts) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	h := NewWebHandler(sampleWebTx(), webStats{}, webImport{}, d)
+	h := NewWebHandler(sampleWebTx(), webStats{}, webImport{}, d, &webInvest{})
 	h.now = func() time.Time { return time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC) }
 	r := gin.New()
 	r.GET("/ui/debts", h.Debts)

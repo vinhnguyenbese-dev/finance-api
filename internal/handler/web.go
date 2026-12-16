@@ -26,6 +26,7 @@ const (
 	pageTransactions = "transactions" // the month's transactions, by category
 	pageImport       = "import"       // statement upload and the add form
 	pageDebts        = "debts"        // money borrowed, by lender, and its repayments
+	pageInvestments  = "investments"  // money invested, by fund
 	pageLogin        = "login"        // sign in; the only page without the sidebar
 )
 
@@ -36,6 +37,7 @@ var pagePaths = map[string]string{
 	pageTransactions: "/ui/transactions",
 	pageImport:       "/ui/import",
 	pageDebts:        "/ui/debts",
+	pageInvestments:  "/ui/investments",
 	pageLogin:        "/ui/login",
 }
 
@@ -99,6 +101,8 @@ var doneNotices = map[string]string{
 	"split":      "Đã lưu cách tách giao dịch.",
 	"debt-added": "Đã ghi khoản vay.",
 	"debt-paid":  "Đã ghi khoản trả nợ.",
+	"fund-added": "Đã tạo nguồn đầu tư.",
+	"deposited":  "Đã ghi khoản nạp.",
 }
 
 // msgBadID answers a row form whose transaction id is not a positive integer.
@@ -150,6 +154,16 @@ func webMessage(err error) string {
 		return "Số tiền trả vượt phần Nợ còn trống của giao dịch này."
 	case errors.Is(err, service.ErrPaymentExists):
 		return "Giao dịch này đã được ghi là trả cho khoản vay này rồi."
+	case errors.Is(err, service.ErrInvalidFund):
+		return "Hãy nhập tên nguồn, tối đa 100 ký tự."
+	case errors.Is(err, service.ErrFundExists):
+		return "Đã có nguồn với tên này."
+	case errors.Is(err, service.ErrInvalidDeposit):
+		return "Số tiền nạp phải lớn hơn 0, và khi ghi tay cần ngày nạp."
+	case errors.Is(err, service.ErrNoInvestPart):
+		return "Giao dịch này không còn đủ phần Đầu tư chưa ghi vào nguồn nào."
+	case errors.Is(err, service.ErrDepositExists):
+		return "Giao dịch này đã được ghi vào nguồn này rồi."
 	case errors.Is(err, service.ErrInvalidInput):
 		return "Không đọc được file sao kê. File cần một dòng tiêu đề có ngày, mô tả và số tiền (hoặc ghi nợ, ghi có)."
 	}
@@ -178,12 +192,13 @@ type WebHandler struct {
 	stats StatsService
 	imp   ImportService
 	debts DebtService
+	inv   InvestmentService
 	now   func() time.Time // picks the month shown by default; tests pin it
 }
 
 // NewWebHandler returns a WebHandler that calls the given services.
-func NewWebHandler(tx TransactionService, stats StatsService, imp ImportService, debts DebtService) *WebHandler {
-	return &WebHandler{tx: tx, stats: stats, imp: imp, debts: debts, now: time.Now}
+func NewWebHandler(tx TransactionService, stats StatsService, imp ImportService, debts DebtService, inv InvestmentService) *WebHandler {
+	return &WebHandler{tx: tx, stats: stats, imp: imp, debts: debts, inv: inv, now: time.Now}
 }
 
 // trendMonths is how many months the income/spending chart shows, ending at
@@ -234,6 +249,13 @@ type pageData struct {
 	BorrowPicker txPicker   // the loan form's transactions
 	DebtForm     debtForm
 	PayForm      payForm
+
+	// Investments
+	Funds         []fundPick
+	FundTotal     int64    // put into every fund
+	DepositPicker txPicker // the deposit form's transactions
+	FundForm      fundForm
+	DepositForm   depositForm
 
 	badFilter bool // Filter named no category: answered with 400
 }
@@ -732,6 +754,8 @@ func (h *WebHandler) load(ctx context.Context, page string, month time.Time, dat
 		return h.loadImport(ctx, data)
 	case pageDebts:
 		return h.loadDebts(ctx, data)
+	case pageInvestments:
+		return h.loadInvestments(ctx, data)
 	}
 	return nil
 }

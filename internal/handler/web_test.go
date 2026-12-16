@@ -132,7 +132,7 @@ func sampleWebTx() *webTx {
 
 func newWebRouter(tx *webTx, stats webStats) *gin.Engine {
 	gin.SetMode(gin.TestMode)
-	h := NewWebHandler(tx, stats, webImport{}, &webDebts{})
+	h := NewWebHandler(tx, stats, webImport{}, &webDebts{}, &webInvest{})
 	h.now = func() time.Time { return time.Date(2026, 11, 29, 10, 0, 0, 0, time.UTC) }
 	r := gin.New()
 	r.Use(CrossOriginGuard())

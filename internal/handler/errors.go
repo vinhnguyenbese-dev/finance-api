@@ -32,7 +32,8 @@ func errorStatus(c *gin.Context, err error) (int, string) {
 	switch {
 	case errors.Is(err, service.ErrNotFound):
 		return http.StatusNotFound, err.Error()
-	case errors.Is(err, service.ErrDuplicate), errors.Is(err, service.ErrPaymentExists):
+	case errors.Is(err, service.ErrDuplicate), errors.Is(err, service.ErrPaymentExists),
+		errors.Is(err, service.ErrFundExists), errors.Is(err, service.ErrDepositExists):
 		return http.StatusConflict, err.Error()
 	case errors.Is(err, service.ErrInvalidCredentials), errors.Is(err, service.ErrInvalidToken):
 		return http.StatusUnauthorized, err.Error()
@@ -46,7 +47,10 @@ func errorStatus(c *gin.Context, err error) (int, string) {
 		errors.Is(err, service.ErrInvalidSplit),
 		errors.Is(err, service.ErrInvalidDebt),
 		errors.Is(err, service.ErrInvalidPayment),
-		errors.Is(err, service.ErrNoDebtPart):
+		errors.Is(err, service.ErrNoDebtPart),
+		errors.Is(err, service.ErrInvalidFund),
+		errors.Is(err, service.ErrInvalidDeposit),
+		errors.Is(err, service.ErrNoInvestPart):
 		return http.StatusBadRequest, err.Error()
 	default:
 		slog.ErrorContext(c.Request.Context(), "request failed",
